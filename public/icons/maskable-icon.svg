@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="Farmaa">
+  <rect width="192" height="192" fill="#06449e"/>
+  <circle cx="96" cy="96" r="76" fill="#ffffff"/>
+  <path d="M34 65c0-16 13-29 29-29h25v32H58c-7 0-12 5-12 12v28H14V65h20Z" fill="#e30613"/>
+  <path d="M87 63c0-16 13-29 29-29h32v32h-29c-7 0-12 5-12 12v11h41v32h-41v34H75V77c0-7 5-12 12-14Z" fill="#06449e" transform="rotate(45 112 95)"/>
+</svg>

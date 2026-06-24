@@ -1,0 +1,36 @@
+name: farmaa
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: farmaa
+      POSTGRES_USER: farmaa
+      POSTGRES_PASSWORD: farmaa
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U farmaa -d farmaa"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://farmaa:farmaa@db:5432/farmaa?schema=public
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      APP_ENCRYPTION_KEY: base64:replace-with-32-byte-key
+      PII_INDEX_KEY: base64:replace-with-32-byte-key
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

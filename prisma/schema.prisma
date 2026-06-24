@@ -1,0 +1,326 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  PHARMACY
+  ADMIN
+}
+
+enum PharmacyStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum ProductCategory {
+  OTC_MEDICINE
+  PERSONAL_CARE
+  BEAUTY
+  SUPPLEMENT
+  BABY
+  OTHER
+}
+
+enum ReservationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+  EXPIRED
+}
+
+enum OrderStatus {
+  DRAFT
+  AWAITING_PHARMACY
+  CONFIRMED_BY_PHARMACY
+  REJECTED_BY_PHARMACY
+  AWAITING_PAYMENT
+  PAID
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  NOT_STARTED
+  PENDING
+  PAID
+  FAILED
+  CANCELED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  PAGARME
+}
+
+enum WebhookProvider {
+  PAGARME
+  WHATSAPP
+}
+
+enum WhatsAppMessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+model User {
+  id               String     @id @default(cuid())
+  role             UserRole   @default(CUSTOMER)
+  emailCiphertext  Bytes      @map("email_ciphertext")
+  emailBlindIndex  String     @unique @map("email_blind_index")
+  phoneCiphertext  Bytes      @map("phone_ciphertext")
+  phoneBlindIndex  String     @unique @map("phone_blind_index")
+  nameCiphertext   Bytes?     @map("name_ciphertext")
+  passwordHash     String     @map("password_hash")
+  keyVersion       Int        @default(1) @map("key_version")
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+  addresses        Address[]
+  auditLogs        AuditLog[]
+  orders           Order[]    @relation("CustomerOrders")
+  pharmacies       Pharmacy[] @relation("PharmacyOwner")
+
+  @@map("users")
+}
+
+model Pharmacy {
+  id                        String            @id @default(cuid())
+  ownerId                   String            @map("owner_id")
+  status                    PharmacyStatus    @default(PENDING)
+  publicName                String            @map("public_name")
+  slug                      String            @unique
+  cnpjCiphertext            Bytes?            @map("cnpj_ciphertext")
+  cnpjBlindIndex            String?           @unique @map("cnpj_blind_index")
+  phoneCiphertext           Bytes             @map("phone_ciphertext")
+  phoneBlindIndex           String            @unique @map("phone_blind_index")
+  whatsappPhoneCiphertext   Bytes?            @map("whatsapp_phone_ciphertext")
+  whatsappPhoneBlindIndex   String?           @unique @map("whatsapp_phone_blind_index")
+  pagarmeRecipientId        String?           @unique @map("pagarme_recipient_id")
+  deliveryRadiusMeters      Int               @default(5000) @map("delivery_radius_meters")
+  averagePreparationMinutes Int               @default(20) @map("average_preparation_minutes")
+  keyVersion                Int               @default(1) @map("key_version")
+  createdAt                 DateTime          @default(now()) @map("created_at")
+  updatedAt                 DateTime          @updatedAt @map("updated_at")
+  addresses                 Address[]
+  offers                    PharmacyOffer[]
+  orders                    Order[]
+  owner                     User              @relation("PharmacyOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  whatsappMessages          WhatsAppMessage[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@map("pharmacies")
+}
+
+model Address {
+  id                   String     @id @default(cuid())
+  userId               String?    @map("user_id")
+  pharmacyId           String?    @map("pharmacy_id")
+  label                String?
+  streetCiphertext     Bytes      @map("street_ciphertext")
+  numberCiphertext     Bytes?     @map("number_ciphertext")
+  complementCiphertext Bytes?     @map("complement_ciphertext")
+  districtCiphertext   Bytes?     @map("district_ciphertext")
+  city                 String
+  state                String
+  postalCodeCiphertext Bytes?     @map("postal_code_ciphertext")
+  latitude             Decimal?   @db.Decimal(10, 7)
+  longitude            Decimal?   @db.Decimal(10, 7)
+  keyVersion           Int        @default(1) @map("key_version")
+  createdAt            DateTime   @default(now()) @map("created_at")
+  updatedAt            DateTime   @updatedAt @map("updated_at")
+  orders               Order[]
+  pharmacy             Pharmacy?  @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  user                 User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([pharmacyId])
+  @@map("addresses")
+}
+
+model Product {
+  id          String           @id @default(cuid())
+  name        String
+  slug        String           @unique
+  description String?
+  brand       String?
+  ean         String?          @unique
+  category    ProductCategory  @default(OTHER)
+  status      ProductStatus    @default(DRAFT)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  offers      PharmacyOffer[]
+
+  @@index([name])
+  @@index([category])
+  @@index([status])
+  @@map("products")
+}
+
+model PharmacyOffer {
+  id               String             @id @default(cuid())
+  pharmacyId       String             @map("pharmacy_id")
+  productId        String             @map("product_id")
+  priceCents       Int                @map("price_cents")
+  stockQuantity    Int                @default(0) @map("stock_quantity")
+  reservedQuantity Int                @default(0) @map("reserved_quantity")
+  isAvailable      Boolean            @default(true) @map("is_available")
+  version          Int                @default(1)
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+  orderItems       OrderItem[]
+  pharmacy         Pharmacy           @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  product          Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  reservations     StockReservation[]
+
+  @@unique([pharmacyId, productId])
+  @@index([productId])
+  @@index([pharmacyId, isAvailable])
+  @@map("pharmacy_offers")
+}
+
+model StockReservation {
+  id        String            @id @default(cuid())
+  orderId   String            @map("order_id")
+  offerId   String            @map("offer_id")
+  quantity  Int
+  status    ReservationStatus @default(ACTIVE)
+  expiresAt DateTime          @map("expires_at")
+  createdAt DateTime          @default(now()) @map("created_at")
+  updatedAt DateTime          @updatedAt @map("updated_at")
+  offer     PharmacyOffer     @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  order     Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([offerId])
+  @@index([status, expiresAt])
+  @@map("stock_reservations")
+}
+
+model Order {
+  id                 String             @id @default(cuid())
+  customerId         String             @map("customer_id")
+  pharmacyId         String             @map("pharmacy_id")
+  deliveryAddressId  String?            @map("delivery_address_id")
+  status             OrderStatus        @default(AWAITING_PHARMACY)
+  paymentStatus      PaymentStatus      @default(NOT_STARTED) @map("payment_status")
+  subtotalCents      Int                @default(0) @map("subtotal_cents")
+  deliveryFeeCents   Int                @default(0) @map("delivery_fee_cents")
+  platformFeeCents   Int                @default(0) @map("platform_fee_cents")
+  totalCents         Int                @default(0) @map("total_cents")
+  distanceMeters     Int?               @map("distance_meters")
+  estimatedMinutes   Int?               @map("estimated_minutes")
+  pharmacyConfirmedAt DateTime?         @map("pharmacy_confirmed_at")
+  paidAt             DateTime?          @map("paid_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  customer           User               @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  deliveryAddress    Address?           @relation(fields: [deliveryAddressId], references: [id], onDelete: SetNull)
+  items              OrderItem[]
+  payment            Payment?
+  pharmacy           Pharmacy           @relation(fields: [pharmacyId], references: [id], onDelete: Restrict)
+  reservations       StockReservation[]
+  whatsappMessages   WhatsAppMessage[]
+
+  @@index([customerId])
+  @@index([pharmacyId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@map("orders")
+}
+
+model OrderItem {
+  id             String        @id @default(cuid())
+  orderId        String        @map("order_id")
+  offerId        String        @map("offer_id")
+  productName    String        @map("product_name")
+  unitPriceCents Int           @map("unit_price_cents")
+  quantity       Int
+  totalCents     Int           @map("total_cents")
+  offer          PharmacyOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([offerId])
+  @@map("order_items")
+}
+
+model Payment {
+  id              String          @id @default(cuid())
+  orderId         String          @unique @map("order_id")
+  provider        PaymentProvider @default(PAGARME)
+  providerOrderId String?         @unique @map("provider_order_id")
+  providerChargeId String?        @unique @map("provider_charge_id")
+  checkoutUrl     String?         @map("checkout_url")
+  status          PaymentStatus   @default(PENDING)
+  amountCents     Int             @map("amount_cents")
+  paidAt          DateTime?       @map("paid_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  order           Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("payments")
+}
+
+model WebhookEvent {
+  id          String          @id @default(cuid())
+  provider    WebhookProvider
+  eventId     String          @map("event_id")
+  eventType   String          @map("event_type")
+  payload     Json
+  processedAt DateTime?       @map("processed_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  @@unique([provider, eventId])
+  @@index([eventType])
+  @@map("webhook_events")
+}
+
+model WhatsAppMessage {
+  id          String                   @id @default(cuid())
+  pharmacyId  String?                  @map("pharmacy_id")
+  orderId     String?                  @map("order_id")
+  providerId  String?                  @unique @map("provider_id")
+  direction   WhatsAppMessageDirection
+  messageType String                   @map("message_type")
+  payload     Json
+  createdAt   DateTime                 @default(now()) @map("created_at")
+  order       Order?                   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  pharmacy    Pharmacy?                @relation(fields: [pharmacyId], references: [id], onDelete: SetNull)
+
+  @@index([pharmacyId])
+  @@index([orderId])
+  @@map("whatsapp_messages")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?  @map("actor_id")
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([entity, entityId])
+  @@map("audit_logs")
+}

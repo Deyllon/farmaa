@@ -1,0 +1,334 @@
+:root {
+  --color-blue: #06449e;
+  --color-blue-dark: #022b6f;
+  --color-red: #e30613;
+  --color-white: #ffffff;
+  --color-ink: #132033;
+  --color-muted: #64748b;
+  --color-surface: #f6f8fb;
+  --color-border: #dbe3ef;
+  --shadow-soft: 0 18px 42px rgb(2 43 111 / 14%);
+  --radius: 8px;
+  --font-ui: "Nunito Sans", "Poppins", ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background:
+    linear-gradient(180deg, rgb(6 68 158 / 8%) 0, transparent 280px),
+    var(--color-surface);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+.app-shell {
+  width: min(1120px, calc(100% - 32px));
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 24px 0 48px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-blue);
+  font-size: 1.7rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.brand-mark img {
+  flex: 0 0 auto;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-blue-dark);
+  font-weight: 800;
+}
+
+.topbar-actions a {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border-radius: var(--radius);
+}
+
+.primary-link {
+  background: var(--color-blue);
+  color: var(--color-white);
+}
+
+.search-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  align-items: center;
+  gap: 28px;
+  min-height: 360px;
+  padding: 28px 0 24px;
+}
+
+.search-copy p {
+  margin: 0 0 14px;
+  color: var(--color-red);
+  font-size: 0.95rem;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.search-copy h1 {
+  max-width: 680px;
+  margin: 0;
+  color: var(--color-blue-dark);
+  font-size: clamp(2.4rem, 4vw, 4.6rem);
+  line-height: 1.03;
+  letter-spacing: 0;
+}
+
+.search-panel {
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-white);
+  box-shadow: var(--shadow-soft);
+}
+
+.search-panel label {
+  color: var(--color-blue-dark);
+  font-size: 0.86rem;
+  font-weight: 900;
+}
+
+.search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.search-panel input {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 0 14px;
+  color: var(--color-ink);
+  outline: none;
+}
+
+.search-panel input:focus {
+  border-color: var(--color-blue);
+  box-shadow: 0 0 0 3px rgb(6 68 158 / 16%);
+}
+
+.search-panel button {
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 0 18px;
+  background: var(--color-red);
+  color: var(--color-white);
+  cursor: pointer;
+  font-weight: 900;
+}
+
+.content-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  gap: 18px;
+  align-items: start;
+}
+
+.status-panel,
+.assurance-panel {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-white);
+}
+
+.status-panel {
+  padding: 18px;
+}
+
+.status-panel h2 {
+  margin: 0 0 14px;
+  color: var(--color-blue-dark);
+  font-size: 1.15rem;
+}
+
+.pharmacy-list {
+  display: grid;
+  gap: 10px;
+}
+
+.pharmacy-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 76px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: #fbfdff;
+}
+
+.pharmacy-item h3,
+.pharmacy-item p {
+  margin: 0;
+}
+
+.pharmacy-item h3 {
+  color: var(--color-ink);
+  font-size: 1rem;
+}
+
+.pharmacy-item p {
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 0.92rem;
+}
+
+.pharmacy-item span {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: rgb(6 68 158 / 10%);
+  color: var(--color-blue);
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
+.assurance-panel {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+}
+
+.assurance-panel div {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  background: var(--color-white);
+}
+
+.assurance-panel strong {
+  color: var(--color-blue-dark);
+}
+
+.assurance-panel span {
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+
+.offline-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+}
+
+.offline-page > div {
+  width: min(420px, 100%);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 24px;
+  background: var(--color-white);
+  box-shadow: var(--shadow-soft);
+}
+
+.offline-page h1 {
+  margin: 16px 0 8px;
+  color: var(--color-blue-dark);
+}
+
+.offline-page p {
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+.offline-page a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 10px;
+  border-radius: var(--radius);
+  padding: 0 16px;
+  background: var(--color-blue);
+  color: var(--color-white);
+  font-weight: 900;
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    width: min(100% - 24px, 1120px);
+    padding-top: 14px;
+  }
+
+  .topbar {
+    align-items: flex-start;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+    font-size: 0.9rem;
+  }
+
+  .topbar-actions a {
+    min-height: 36px;
+    padding: 0 9px;
+  }
+
+  .search-band,
+  .content-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .search-band {
+    min-height: auto;
+    padding: 36px 0 18px;
+  }
+
+  .search-copy h1 {
+    font-size: 2.2rem;
+  }
+
+  .search-row {
+    grid-template-columns: 1fr;
+  }
+}

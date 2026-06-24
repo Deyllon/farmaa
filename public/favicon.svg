@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Farmaa">
+  <rect width="64" height="64" rx="14" fill="#ffffff"/>
+  <path d="M11 22c0-6 5-11 11-11h9v12H20a9 9 0 0 0-9 9v10H0V22h11Z" fill="#e30613" transform="translate(8 1)"/>
+  <path d="M28 20c0-6 5-11 11-11h12v12H40c-2 0-4 2-4 4v4h15v12H36v12H24V25c0-2 1-4 4-5Z" fill="#06449e" transform="translate(0 4) rotate(45 36 31)"/>
+</svg>
