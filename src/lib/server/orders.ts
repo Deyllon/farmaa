@@ -14,6 +14,7 @@ import { decryptPiiField } from "@/lib/server/pii";
 import { normalizePhone } from "@/lib/server/crypto";
 import { distanceMetersBetween, estimateDeliveryMinutes } from "@/lib/server/geo";
 
+import type { PharmacyOrderDto } from "@/shared/api.types";
 import type { CreateOrderInput, OrderItemView, OrderView } from "./orders.types";
 
 const DEFAULT_RESERVATION_MINUTES = 15;
@@ -123,6 +124,70 @@ function toOrderView(order: {
     pharmacySlug: order.pharmacy.slug,
     whatsappUrl,
     items
+  };
+}
+
+function toPharmacyOrderDto(order: {
+  id: string;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  createdAt: Date;
+  totalCents: number;
+  estimatedMinutes: number | null;
+  distanceMeters: number | null;
+  customer: {
+    nameCiphertext: Uint8Array<ArrayBufferLike> | null;
+  };
+  deliveryAddress: {
+    label: string | null;
+    city: string;
+    state: string;
+  } | null;
+  pharmacy: {
+    publicName: string;
+    slug: string;
+    whatsappPhoneCiphertext: Uint8Array<ArrayBufferLike> | null;
+  };
+  items: Array<{
+    offerId: string;
+    productName: string;
+    quantity: number;
+    unitPriceCents: number;
+    totalCents: number;
+  }>;
+}): PharmacyOrderDto {
+  const whatsappPhone = order.pharmacy.whatsappPhoneCiphertext
+    ? decryptPiiField(Buffer.from(order.pharmacy.whatsappPhoneCiphertext))
+    : null;
+  const whatsappUrl = whatsappPhone
+    ? buildWhatsAppUrl(
+        whatsappPhone,
+        buildWhatsAppMessage({
+          id: order.id,
+          totalCents: order.totalCents,
+          estimatedMinutes: order.estimatedMinutes,
+          pharmacyName: order.pharmacy.publicName,
+          items: order.items.map(toOrderItemView)
+        })
+      )
+    : null;
+
+  return {
+    id: order.id,
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+    createdAt: order.createdAt.toISOString(),
+    totalCents: order.totalCents,
+    estimatedMinutes: order.estimatedMinutes,
+    distanceMeters: order.distanceMeters,
+    customerName: order.customer.nameCiphertext ? decryptPiiField(Buffer.from(order.customer.nameCiphertext)) : null,
+    customerAddress: order.deliveryAddress
+      ? [order.deliveryAddress.label, order.deliveryAddress.city, order.deliveryAddress.state]
+          .filter(Boolean)
+          .join(" - ")
+      : null,
+    whatsappUrl,
+    items: order.items.map(toOrderItemView)
   };
 }
 
@@ -433,4 +498,65 @@ export async function confirmOwnOrder(orderId: string, ownerId: string): Promise
 
     return loadOrderView(tx, order.id);
   });
+}
+
+export async function listOwnPharmacyOrders(
+  ownerId: string,
+  status?: OrderStatus
+): Promise<PharmacyOrderDto[]> {
+  const pharmacy = await prisma.pharmacy.findFirst({
+    where: { ownerId },
+    select: { id: true }
+  });
+
+  if (!pharmacy) {
+    throw new Error("Pharmacy not found");
+  }
+
+  const orders = await prisma.order.findMany({
+    where: {
+      pharmacyId: pharmacy.id,
+      ...(status ? { status } : {})
+    },
+    select: {
+      id: true,
+      status: true,
+      paymentStatus: true,
+      createdAt: true,
+      totalCents: true,
+      estimatedMinutes: true,
+      distanceMeters: true,
+      customer: {
+        select: {
+          nameCiphertext: true
+        }
+      },
+      deliveryAddress: {
+        select: {
+          label: true,
+          city: true,
+          state: true
+        }
+      },
+      pharmacy: {
+        select: {
+          publicName: true,
+          slug: true,
+          whatsappPhoneCiphertext: true
+        }
+      },
+      items: {
+        select: {
+          offerId: true,
+          productName: true,
+          quantity: true,
+          unitPriceCents: true,
+          totalCents: true
+        }
+      }
+    },
+    orderBy: [{ createdAt: "desc" }]
+  });
+
+  return orders.map(toPharmacyOrderDto);
 }

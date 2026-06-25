@@ -3,6 +3,7 @@ import { UserRole } from "@prisma/client";
 
 import { createOrderFromOffer } from "@/lib/server/orders";
 import { authorizeRequest } from "@/lib/server/route-auth";
+import type { OrderResultDto } from "@/shared/api.types";
 
 export const runtime = "nodejs";
 
@@ -39,5 +40,5 @@ export async function POST(request: NextRequest) {
     authResult.auth.id
   );
 
-  return Response.json({ order }, { status: 201 });
+  return Response.json({ order } satisfies { order: OrderResultDto }, { status: 201 });
 }

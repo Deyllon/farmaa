@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
         user: {
           id: result.user.id,
           role: result.user.role,
-          createdAt: result.user.createdAt
+          createdAt: result.user.createdAt.toISOString()
         }
       },
       result.tokens

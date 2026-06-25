@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 
 import { buildAuthResponse, resolveAuthUserWithRefresh } from "@/lib/server/auth";
+import type { AuthUserDto } from "@/shared/api.types";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
     user: {
       id: result.user.id,
       role: result.user.role,
-      createdAt: result.user.createdAt
-    }
+      createdAt: result.user.createdAt.toISOString()
+    } satisfies AuthUserDto
   }, result.tokens);
 }

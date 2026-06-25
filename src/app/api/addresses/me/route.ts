@@ -3,6 +3,7 @@ import { UserRole } from "@prisma/client";
 
 import { authorizeRequest } from "@/lib/server/route-auth";
 import { createOwnAddress, listOwnAddresses } from "@/lib/server/addresses";
+import type { UserAddressDto } from "@/shared/api.types";
 
 export const runtime = "nodejs";
 
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
   }
 
   const addresses = await listOwnAddresses(authResult.auth.id);
-  return Response.json({ addresses });
+  return Response.json({ addresses } satisfies { addresses: UserAddressDto[] });
 }
 
 export async function POST(request: NextRequest) {
@@ -52,5 +53,5 @@ export async function POST(request: NextRequest) {
     longitude: body.longitude
   });
 
-  return Response.json({ address }, { status: 201 });
+  return Response.json({ address } satisfies { address: UserAddressDto }, { status: 201 });
 }

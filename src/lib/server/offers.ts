@@ -3,6 +3,7 @@ import "server-only";
 import { PharmacyStatus, ProductStatus } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import type { PublicOfferDto } from "@/shared/api.types";
 
 import type { PharmacyOfferUpdateInput, PharmacyOfferUpsertInput, PharmacyOfferView } from "./offers.types";
 
@@ -161,8 +162,8 @@ export async function patchOwnOffer(
   return toView(offer);
 }
 
-export async function listPublicOffersByProduct(productId: string) {
-  return prisma.pharmacyOffer.findMany({
+export async function listPublicOffersByProduct(productId: string): Promise<PublicOfferDto[]> {
+  const offers = await prisma.pharmacyOffer.findMany({
     where: {
       productId,
       isAvailable: true,
@@ -183,4 +184,28 @@ export async function listPublicOffersByProduct(productId: string) {
     },
     orderBy: [{ updatedAt: "desc" }]
   });
+
+  return offers.map((offer) => ({
+    id: offer.id,
+    pharmacyId: offer.pharmacyId,
+    productId: offer.productId,
+    priceCents: offer.priceCents,
+    stockQuantity: offer.stockQuantity,
+    reservedQuantity: offer.reservedQuantity,
+    availableQuantity: availableQuantity(offer.stockQuantity, offer.reservedQuantity),
+    isAvailable: offer.isAvailable,
+    product: {
+      name: offer.product.name,
+      slug: offer.product.slug,
+      category: offer.product.category,
+      status: offer.product.status
+    },
+    pharmacy: {
+      id: offer.pharmacy.id,
+      publicName: offer.pharmacy.publicName,
+      slug: offer.pharmacy.slug,
+      deliveryRadiusMeters: offer.pharmacy.deliveryRadiusMeters,
+      averagePreparationMinutes: offer.pharmacy.averagePreparationMinutes
+    }
+  }));
 }

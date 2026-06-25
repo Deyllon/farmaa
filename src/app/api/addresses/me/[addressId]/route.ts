@@ -3,6 +3,7 @@ import { UserRole } from "@prisma/client";
 
 import { authorizeRequest } from "@/lib/server/route-auth";
 import { deleteOwnAddress, updateOwnAddress } from "@/lib/server/addresses";
+import type { UserAddressDto } from "@/shared/api.types";
 
 export const runtime = "nodejs";
 
@@ -43,7 +44,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ a
     longitude: body.longitude
   });
 
-  return Response.json({ address });
+  return Response.json({ address } satisfies { address: UserAddressDto });
 }
 
 export async function DELETE(request: NextRequest, context: { params: Promise<{ addressId: string }> }) {

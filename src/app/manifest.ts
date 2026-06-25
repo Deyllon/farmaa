@@ -31,13 +31,13 @@ export default function manifest(): MetadataRoute.Manifest {
       {
         name: "Buscar produto",
         short_name: "Buscar",
-        url: "/buscar",
+        url: "/",
         icons: [{ src: "/icons/icon.svg", sizes: "any", type: "image/svg+xml" }]
       },
       {
-        name: "Painel da farmácia",
-        short_name: "Farmácia",
-        url: "/farmacia",
+        name: "Cadastro da farmácia",
+        short_name: "Cadastro",
+        url: "/cadastro",
         icons: [{ src: "/icons/icon.svg", sizes: "any", type: "image/svg+xml" }]
       }
     ]

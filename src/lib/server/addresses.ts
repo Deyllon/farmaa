@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { encryptText } from "@/lib/server/crypto";
 import { toDbBytes } from "@/lib/server/bytes";
 
-import type { AddressUpdateInput, AddressUpsertInput, AddressView } from "./addresses.types";
+import type { AddressOwnerInput, AddressUpdateInput, AddressUpsertInput, AddressView } from "./addresses.types";
 
 function toView(address: {
   id: string;
@@ -48,6 +48,25 @@ function buildAddressData(input: AddressUpsertInput) {
   };
 }
 
+async function createAddressRecord(owner: AddressOwnerInput, input: AddressUpsertInput): Promise<AddressView> {
+  const address = await prisma.address.create({
+    data: {
+      ...owner,
+      ...buildAddressData(input)
+    },
+    select: {
+      id: true,
+      label: true,
+      city: true,
+      state: true,
+      latitude: true,
+      longitude: true
+    }
+  });
+
+  return toView(address);
+}
+
 export async function listOwnAddresses(userId: string): Promise<AddressView[]> {
   const addresses = await prisma.address.findMany({
     where: { userId },
@@ -66,22 +85,11 @@ export async function listOwnAddresses(userId: string): Promise<AddressView[]> {
 }
 
 export async function createOwnAddress(userId: string, input: AddressUpsertInput): Promise<AddressView> {
-  const address = await prisma.address.create({
-    data: {
-      userId,
-      ...buildAddressData(input)
-    },
-    select: {
-      id: true,
-      label: true,
-      city: true,
-      state: true,
-      latitude: true,
-      longitude: true
-    }
-  });
+  return createAddressRecord({ userId }, input);
+}
 
-  return toView(address);
+export async function createPharmacyAddress(pharmacyId: string, input: AddressUpsertInput): Promise<AddressView> {
+  return createAddressRecord({ pharmacyId }, input);
 }
 
 export async function updateOwnAddress(

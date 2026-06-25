@@ -95,6 +95,15 @@ export function normalizePhone(value: string): string {
   return normalizeValue(value, { digitsOnly: true });
 }
 
+export function normalizeBrazilianPhone(value: string): string {
+  const digits = normalizePhone(value);
+  if (!digits) {
+    return digits;
+  }
+
+  return digits.startsWith("55") ? digits : `55${digits}`;
+}
+
 export function normalizeDocument(value: string): string {
   return normalizeValue(value, { digitsOnly: true });
 }
@@ -111,7 +120,7 @@ export function blindIndex(value: string): string {
 }
 
 export function blindIndexPhone(value: string): string {
-  return blindIndexValue(value, normalizePhone);
+  return blindIndexValue(value, normalizeBrazilianPhone);
 }
 
 export function blindIndexDocument(value: string): string {

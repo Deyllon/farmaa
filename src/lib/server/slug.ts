@@ -26,3 +26,16 @@ export async function createUniquePharmacySlug(publicName: string): Promise<stri
 
   return candidate;
 }
+
+export async function createUniqueProductSlug(name: string): Promise<string> {
+  const base = slugify(name);
+  let candidate = base;
+  let suffix = 2;
+
+  while (await prisma.product.findUnique({ where: { slug: candidate } })) {
+    candidate = `${base}-${suffix}`;
+    suffix += 1;
+  }
+
+  return candidate;
+}

@@ -20,7 +20,7 @@ import type {
   RegisterInput,
   TokenPair
 } from "./auth.types";
-import { encryptText, normalizeEmail, normalizePhone } from "./crypto";
+import { encryptText, normalizeBrazilianPhone, normalizeEmail } from "./crypto";
 
 const ACCESS_TOKEN_KIND = "access";
 const ACCESS_TOKEN_MINUTES = 30;
@@ -312,36 +312,102 @@ export async function revokeCurrentRefreshToken(request: NextRequest): Promise<v
 
 export async function registerAccount(input: RegisterInput, request?: NextRequest) {
   const email = normalizeEmail(input.email);
-  const phone = normalizePhone(input.phone);
+  const phone = normalizeBrazilianPhone(input.phone);
   const role = input.accountType === "pharmacy" ? UserRole.PHARMACY : UserRole.CUSTOMER;
   const passwordHash = hashPassword(input.password);
   const emailData = encryptEmail(email);
   const phoneData = encryptPhone(phone);
 
-  const user = await prisma.user.create({
-    data: {
-      role,
-      emailCiphertext: toDbBytes(emailData.ciphertext),
-      emailBlindIndex: emailData.blindIndex,
-      phoneCiphertext: toDbBytes(phoneData.ciphertext),
-      phoneBlindIndex: phoneData.blindIndex,
-      nameCiphertext: input.name ? toDbBytes(encryptText(input.name.trim())) : null,
-      passwordHash
-    }
-  });
+  const registrationAddress = input.address;
+  const addressData =
+    registrationAddress &&
+    registrationAddress.street &&
+    registrationAddress.city &&
+    registrationAddress.state
+      ? {
+          label: registrationAddress.label?.trim() || "Principal",
+          street: registrationAddress.street.trim(),
+          number: registrationAddress.number?.trim() || null,
+          complement: registrationAddress.complement?.trim() || null,
+          district: registrationAddress.district?.trim() || null,
+          city: registrationAddress.city.trim(),
+          state: registrationAddress.state.trim(),
+          postalCode: registrationAddress.postalCode?.trim() || null,
+          latitude: registrationAddress.latitude ?? null,
+          longitude: registrationAddress.longitude ?? null
+        }
+      : null;
 
-  if (input.accountType === "pharmacy") {
-    const publicName = input.pharmacyName?.trim() || input.name?.trim() || "Farmacia";
-    await prisma.pharmacy.create({
+  const user = await prisma.$transaction(async (tx) => {
+    const createdUser = await tx.user.create({
       data: {
-        ownerId: user.id,
-        publicName,
-        slug: await createUniquePharmacySlug(publicName),
+        role,
+        emailCiphertext: toDbBytes(emailData.ciphertext),
+        emailBlindIndex: emailData.blindIndex,
         phoneCiphertext: toDbBytes(phoneData.ciphertext),
-        phoneBlindIndex: phoneData.blindIndex
+        phoneBlindIndex: phoneData.blindIndex,
+        nameCiphertext: input.name ? toDbBytes(encryptText(input.name.trim())) : null,
+        passwordHash
       }
     });
-  }
+
+    if (input.accountType === "pharmacy") {
+      const publicName = input.pharmacyName?.trim() || input.name?.trim() || "Farmácia";
+      const slug = await createUniquePharmacySlug(publicName);
+      const pharmacy = await tx.pharmacy.create({
+        data: {
+          ownerId: createdUser.id,
+          publicName,
+          slug,
+          phoneCiphertext: toDbBytes(phoneData.ciphertext),
+          phoneBlindIndex: phoneData.blindIndex
+        }
+      });
+
+      if (addressData) {
+        await tx.address.create({
+          data: {
+            pharmacyId: pharmacy.id,
+            label: addressData.label,
+            streetCiphertext: toDbBytes(encryptText(addressData.street)),
+            numberCiphertext:
+              addressData.number === null ? null : toDbBytes(encryptText(addressData.number)),
+            complementCiphertext:
+              addressData.complement === null ? null : toDbBytes(encryptText(addressData.complement)),
+            districtCiphertext:
+              addressData.district === null ? null : toDbBytes(encryptText(addressData.district)),
+            city: addressData.city,
+            state: addressData.state,
+            postalCodeCiphertext:
+              addressData.postalCode === null ? null : toDbBytes(encryptText(addressData.postalCode)),
+            latitude: addressData.latitude,
+            longitude: addressData.longitude
+          }
+        });
+      }
+    } else if (addressData) {
+      await tx.address.create({
+        data: {
+          userId: createdUser.id,
+          label: addressData.label,
+          streetCiphertext: toDbBytes(encryptText(addressData.street)),
+          numberCiphertext: addressData.number === null ? null : toDbBytes(encryptText(addressData.number)),
+          complementCiphertext:
+            addressData.complement === null ? null : toDbBytes(encryptText(addressData.complement)),
+          districtCiphertext:
+            addressData.district === null ? null : toDbBytes(encryptText(addressData.district)),
+          city: addressData.city,
+          state: addressData.state,
+          postalCodeCiphertext:
+            addressData.postalCode === null ? null : toDbBytes(encryptText(addressData.postalCode)),
+          latitude: addressData.latitude,
+          longitude: addressData.longitude
+        }
+      });
+    }
+
+    return createdUser;
+  });
 
   const tokens = await issueAuthTokens(
     {
@@ -357,7 +423,7 @@ export async function registerAccount(input: RegisterInput, request?: NextReques
 export async function loginAccount(input: LoginInput, request?: NextRequest) {
   const identifier = input.identifier.trim();
   const emailData = identifier.includes("@") ? encryptEmail(identifier) : null;
-  const phoneData = identifier.includes("@") ? null : encryptPhone(identifier);
+  const phoneData = identifier.includes("@") ? null : encryptPhone(normalizeBrazilianPhone(identifier));
 
   const user = await prisma.user.findFirst({
     where: {

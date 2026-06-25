@@ -11,6 +11,11 @@ export type AddressUpsertInput = {
   longitude?: number | null;
 };
 
+export type AddressOwnerInput = {
+  userId?: string;
+  pharmacyId?: string;
+};
+
 export type AddressUpdateInput = AddressUpsertInput;
 
 export type AddressView = {

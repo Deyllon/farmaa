@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 
 import { buildAuthResponse, assertSameOrigin, loginAccount } from "@/lib/server/auth";
+import type { AuthUserDto } from "@/shared/api.types";
 
 export const runtime = "nodejs";
 
@@ -30,8 +31,8 @@ export async function POST(request: NextRequest) {
         user: {
           id: user.id,
           role: user.role,
-          createdAt: user.createdAt
-        }
+          createdAt: user.createdAt.toISOString()
+        } satisfies AuthUserDto
       },
       tokens
     );

@@ -6,7 +6,7 @@ import {
   encryptText,
   normalizeDocument,
   normalizeEmail,
-  normalizePhone
+  normalizeBrazilianPhone
 } from "./crypto";
 
 type PiiEncryptResult = { ciphertext: Buffer; blindIndex: string; normalized: string };
@@ -28,7 +28,7 @@ export function encryptEmail(value: string): PiiEncryptResult {
 }
 
 export function encryptPhone(value: string): PiiEncryptResult {
-  return encryptPiiValue(value, normalizePhone);
+  return encryptPiiValue(value, normalizeBrazilianPhone);
 }
 
 export function encryptDocument(value: string): PiiEncryptResult {

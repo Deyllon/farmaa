@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 import { parseEnumValue } from "@/lib/server/enum";
 import { listProducts } from "@/lib/server/products";
+import type { PublicProductDto } from "@/shared/api.types";
 
 export const runtime = "nodejs";
 
@@ -17,5 +18,5 @@ export async function GET(request: NextRequest) {
     status
   });
 
-  return Response.json({ products });
+  return Response.json({ products } satisfies { products: PublicProductDto[] });
 }

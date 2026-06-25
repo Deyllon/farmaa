@@ -9,6 +9,25 @@ export type RegisterInput = {
   password: string;
   accountType: AuthAccountType;
   pharmacyName?: string;
+  address?: RegisterAddressInput | null;
+};
+
+export type RegisterPhoneInput = {
+  ddd: string;
+  number: string;
+};
+
+export type RegisterAddressInput = {
+  label?: string | null;
+  postalCode?: string | null;
+  street?: string | null;
+  number?: string | null;
+  complement?: string | null;
+  district?: string | null;
+  city?: string | null;
+  state?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type LoginInput = {
