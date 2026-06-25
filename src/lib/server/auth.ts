@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 
-import { UserRole, type User } from "@prisma/client";
+import { UserRole } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import { SignJWT, jwtVerify } from "jose";
 
@@ -10,7 +10,16 @@ import { prisma } from "@/lib/prisma";
 import { readServerEnv } from "@/lib/server/env";
 import { encryptEmail, encryptPhone } from "@/lib/server/pii";
 import { hashPassword, verifyPassword } from "@/lib/server/password";
+import { toDbBytes } from "@/lib/server/bytes";
+import { createUniquePharmacySlug } from "@/lib/server/slug";
 
+import type {
+  AuthIdentity,
+  AuthUser,
+  LoginInput,
+  RegisterInput,
+  TokenPair
+} from "./auth.types";
 import { encryptText, normalizeEmail, normalizePhone } from "./crypto";
 
 const ACCESS_TOKEN_KIND = "access";
@@ -20,40 +29,8 @@ const ACCESS_COOKIE_NAME = "farmaa_access";
 const REFRESH_COOKIE_NAME = "farmaa_refresh";
 const REFRESH_TOKEN_BYTES = 48;
 
-export type AuthAccountType = "customer" | "pharmacy";
-
-export type RegisterInput = {
-  name?: string;
-  email: string;
-  phone: string;
-  password: string;
-  accountType: AuthAccountType;
-  pharmacyName?: string;
-};
-
-export type LoginInput = {
-  identifier: string;
-  password: string;
-};
-
-export type AuthIdentity = Pick<User, "id" | "role">;
-export type AuthUser = Pick<User, "id" | "role" | "createdAt">;
-
-export type TokenPair = {
-  accessToken: string;
-  accessExpiresAt: Date;
-  refreshToken: string;
-  refreshExpiresAt: Date;
-};
-
 function authSecret(): Uint8Array {
   return new TextEncoder().encode(readServerEnv().JWT_SECRET);
-}
-
-function toDbBytes(value: Buffer): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(value.byteLength);
-  bytes.set(value);
-  return bytes as Uint8Array<ArrayBuffer>;
 }
 
 function cookiePathForRefresh() {
@@ -331,31 +308,6 @@ export async function revokeCurrentRefreshToken(request: NextRequest): Promise<v
     where: { tokenHash: hashRefreshToken(refreshToken), revokedAt: null },
     data: { revokedAt: new Date() }
   });
-}
-
-function toUniqueSlug(input: string): string {
-  const base = input
-    .normalize("NFKD")
-    .replace(/[^\w\s-]/g, "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-");
-
-  return base || "farmacia";
-}
-
-async function createUniquePharmacySlug(publicName: string): Promise<string> {
-  const base = toUniqueSlug(publicName);
-  let candidate = base;
-  let suffix = 2;
-
-  while (await prisma.pharmacy.findUnique({ where: { slug: candidate } })) {
-    candidate = `${base}-${suffix}`;
-    suffix += 1;
-  }
-
-  return candidate;
 }
 
 export async function registerAccount(input: RegisterInput, request?: NextRequest) {
