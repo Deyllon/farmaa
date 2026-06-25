@@ -234,6 +234,7 @@ model StockReservation {
 
 model Order {
   id                 String             @id @default(cuid())
+  clientRequestId    String?            @unique @map("client_request_id")
   customerId         String             @map("customer_id")
   pharmacyId         String             @map("pharmacy_id")
   deliveryAddressId  String?            @map("delivery_address_id")

@@ -1,35 +1,27 @@
 import { NextRequest } from "next/server";
+import { UserRole } from "@prisma/client";
 
-import { resolveAuthUser } from "@/lib/server/auth";
-import { canAccessPharmacyArea } from "@/lib/server/permissions";
 import { listOwnOffers, upsertOwnOffer } from "@/lib/server/offers";
+import { authorizeRequest } from "@/lib/server/route-auth";
 
 import type { PharmacyOfferUpsertBody } from "../offers.types";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
-  const auth = await resolveAuthUser(request);
-  if (!auth) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await authorizeRequest(request, [UserRole.PHARMACY, UserRole.ADMIN]);
+  if (authResult instanceof Response) {
+    return authResult;
   }
 
-  if (!canAccessPharmacyArea(auth.role)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const offers = await listOwnOffers(auth.id);
+  const offers = await listOwnOffers(authResult.auth.id);
   return Response.json({ offers });
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await resolveAuthUser(request);
-  if (!auth) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (!canAccessPharmacyArea(auth.role)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
+  const authResult = await authorizeRequest(request, [UserRole.PHARMACY, UserRole.ADMIN]);
+  if (authResult instanceof Response) {
+    return authResult;
   }
 
   const body = (await request.json()) as PharmacyOfferUpsertBody;
@@ -37,7 +29,7 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "Invalid offer payload" }, { status: 400 });
   }
 
-  const offer = await upsertOwnOffer(auth.id, {
+  const offer = await upsertOwnOffer(authResult.auth.id, {
     productId: body.productId,
     priceCents: body.priceCents,
     stockQuantity: body.stockQuantity,

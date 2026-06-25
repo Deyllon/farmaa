@@ -1,8 +1,8 @@
 import { NextRequest } from "next/server";
+import { UserRole } from "@prisma/client";
 
-import { resolveAuthUser } from "@/lib/server/auth";
-import { canAccessPharmacyArea } from "@/lib/server/permissions";
 import { patchOwnOffer } from "@/lib/server/offers";
+import { authorizeRequest } from "@/lib/server/route-auth";
 
 import type { PharmacyOfferUpdateBody } from "../../offers.types";
 
@@ -12,19 +12,15 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ offerId: string }> }
 ) {
-  const auth = await resolveAuthUser(request);
-  if (!auth) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (!canAccessPharmacyArea(auth.role)) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
+  const authResult = await authorizeRequest(request, [UserRole.PHARMACY, UserRole.ADMIN]);
+  if (authResult instanceof Response) {
+    return authResult;
   }
 
   const { offerId } = await context.params;
   const body = (await request.json()) as PharmacyOfferUpdateBody;
 
-  const offer = await patchOwnOffer(auth.id, offerId, {
+  const offer = await patchOwnOffer(authResult.auth.id, offerId, {
     priceCents: body.priceCents,
     stockQuantity: body.stockQuantity,
     reservedQuantity: body.reservedQuantity,

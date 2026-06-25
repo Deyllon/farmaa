@@ -3,6 +3,7 @@ import "server-only";
 import { PharmacyStatus, UserRole } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { encryptText } from "@/lib/server/crypto";
 import { encryptDocument, encryptPhone } from "@/lib/server/pii";
 import { assertRole } from "@/lib/server/permissions";
 import { toDbBytes } from "@/lib/server/bytes";
@@ -24,7 +25,8 @@ function toView(pharmacy: PharmacySecretViewSource): PharmacyOnboardingView {
     deliveryRadiusMeters: pharmacy.deliveryRadiusMeters,
     averagePreparationMinutes: pharmacy.averagePreparationMinutes,
     hasCnpj: Boolean(pharmacy.cnpjCiphertext),
-    hasWhatsappPhone: Boolean(pharmacy.whatsappPhoneCiphertext)
+    hasWhatsappPhone: Boolean(pharmacy.whatsappPhoneCiphertext),
+    hasLocation: pharmacy.addresses.some((address) => address.latitude !== null && address.longitude !== null)
   };
 }
 
@@ -39,7 +41,14 @@ export async function getOwnPharmacy(ownerId: string): Promise<PharmacyOnboardin
       deliveryRadiusMeters: true,
       averagePreparationMinutes: true,
       cnpjCiphertext: true,
-      whatsappPhoneCiphertext: true
+      whatsappPhoneCiphertext: true,
+      addresses: {
+        select: {
+          latitude: true,
+          longitude: true
+        },
+        take: 1
+      }
     }
   });
 
@@ -102,6 +111,53 @@ export async function updateOwnPharmacy(ownerId: string, input: PharmacyUpdateIn
     patch.slug = await createUniquePharmacySlug(patch.publicName);
   }
 
+  if (input.location) {
+    const location = input.location;
+    const existingAddress = await prisma.address.findFirst({
+      where: { pharmacyId: current.id },
+      select: { id: true }
+    });
+
+    const addressData = {
+      label: "Principal",
+      streetCiphertext: toDbBytes(encryptText(location.street?.trim() || "")),
+      numberCiphertext:
+        location.number === undefined || location.number === null || location.number.trim() === ""
+          ? null
+          : toDbBytes(encryptText(location.number.trim())),
+      complementCiphertext:
+        location.complement === undefined || location.complement === null || location.complement.trim() === ""
+          ? null
+          : toDbBytes(encryptText(location.complement.trim())),
+      districtCiphertext:
+        location.district === undefined || location.district === null || location.district.trim() === ""
+          ? null
+          : toDbBytes(encryptText(location.district.trim())),
+      city: location.city?.trim() || "",
+      state: location.state?.trim() || "",
+      postalCodeCiphertext:
+        location.postalCode === undefined || location.postalCode === null || location.postalCode.trim() === ""
+          ? null
+          : toDbBytes(encryptText(location.postalCode.trim())),
+      latitude: location.latitude ?? null,
+      longitude: location.longitude ?? null
+    };
+
+    if (existingAddress) {
+      await prisma.address.update({
+        where: { id: existingAddress.id },
+        data: addressData
+      });
+    } else {
+      await prisma.address.create({
+        data: {
+          pharmacyId: current.id,
+          ...addressData
+        }
+      });
+    }
+  }
+
   const pharmacy = await prisma.pharmacy.update({
     where: { id: current.id },
     data: patch,
@@ -113,7 +169,14 @@ export async function updateOwnPharmacy(ownerId: string, input: PharmacyUpdateIn
       deliveryRadiusMeters: true,
       averagePreparationMinutes: true,
       cnpjCiphertext: true,
-      whatsappPhoneCiphertext: true
+      whatsappPhoneCiphertext: true,
+      addresses: {
+        select: {
+          latitude: true,
+          longitude: true
+        },
+        take: 1
+      }
     }
   });
 
@@ -147,7 +210,14 @@ export async function approvePharmacy(pharmacyId: string, actorRole: UserRole): 
       deliveryRadiusMeters: true,
       averagePreparationMinutes: true,
       cnpjCiphertext: true,
-      whatsappPhoneCiphertext: true
+      whatsappPhoneCiphertext: true,
+      addresses: {
+        select: {
+          latitude: true,
+          longitude: true
+        },
+        take: 1
+      }
     }
   });
 

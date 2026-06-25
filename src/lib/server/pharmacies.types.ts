@@ -6,6 +6,19 @@ export type PharmacyUpdateInput = {
   whatsappPhone?: string | null;
   deliveryRadiusMeters?: number;
   averagePreparationMinutes?: number;
+  location?: PharmacyLocationInput;
+};
+
+export type PharmacyLocationInput = {
+  street?: string;
+  number?: string | null;
+  complement?: string | null;
+  district?: string | null;
+  city?: string;
+  state?: string;
+  postalCode?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type PharmacyOnboardingView = {
@@ -17,6 +30,7 @@ export type PharmacyOnboardingView = {
   averagePreparationMinutes: number;
   hasCnpj: boolean;
   hasWhatsappPhone: boolean;
+  hasLocation: boolean;
 };
 
 export type PharmacySecretViewSource = {
@@ -28,6 +42,10 @@ export type PharmacySecretViewSource = {
   averagePreparationMinutes: number;
   cnpjCiphertext: Uint8Array<ArrayBufferLike> | null;
   whatsappPhoneCiphertext: Uint8Array<ArrayBufferLike> | null;
+  addresses: Array<{
+    latitude: unknown;
+    longitude: unknown;
+  }>;
 };
 
 export type PharmacyPatch = {

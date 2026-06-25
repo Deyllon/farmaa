@@ -1,0 +1,436 @@
+import "server-only";
+
+import {
+  OrderStatus,
+  PaymentStatus,
+  PharmacyStatus,
+  Prisma,
+  ProductStatus,
+  WhatsAppMessageDirection
+} from "@prisma/client";
+
+import { prisma } from "@/lib/prisma";
+import { decryptPiiField } from "@/lib/server/pii";
+import { normalizePhone } from "@/lib/server/crypto";
+import { distanceMetersBetween, estimateDeliveryMinutes } from "@/lib/server/geo";
+
+import type { CreateOrderInput, OrderItemView, OrderView } from "./orders.types";
+
+const DEFAULT_RESERVATION_MINUTES = 15;
+
+export function toWhatsAppPhoneNumber(value: string): string {
+  const digits = normalizePhone(value);
+
+  if (digits.startsWith("55") && digits.length >= 12) {
+    return digits;
+  }
+
+  if (digits.length === 10 || digits.length === 11) {
+    return `55${digits}`;
+  }
+
+  return digits;
+}
+
+function buildWhatsAppMessage(order: {
+  id: string;
+  totalCents: number;
+  estimatedMinutes: number | null;
+  pharmacyName: string;
+  items: OrderItemView[];
+}): string {
+  const firstItem = order.items[0];
+  const lines = [
+    `Novo pedido Farmaa`,
+    `Pedido: ${order.id.slice(0, 8)}`,
+    `Farmacia: ${order.pharmacyName}`,
+    `Produto: ${firstItem.productName}`,
+    `Quantidade: ${firstItem.quantity}`,
+    `Total: R$ ${(order.totalCents / 100).toFixed(2)}`
+  ];
+
+  if (order.estimatedMinutes !== null) {
+    lines.push(`Prazo estimado: ${order.estimatedMinutes} min`);
+  }
+
+  return lines.join("\n");
+}
+
+function buildWhatsAppUrl(phone: string, message: string): string {
+  return `https://wa.me/${toWhatsAppPhoneNumber(phone)}?text=${encodeURIComponent(message)}`;
+}
+
+function toOrderItemView(item: {
+  offerId: string;
+  productName: string;
+  quantity: number;
+  unitPriceCents: number;
+  totalCents: number;
+}): OrderItemView {
+  return item;
+}
+
+function toOrderView(order: {
+  id: string;
+  clientRequestId: string | null;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  subtotalCents: number;
+  deliveryFeeCents: number;
+  platformFeeCents: number;
+  totalCents: number;
+  distanceMeters: number | null;
+  estimatedMinutes: number | null;
+  pharmacy: {
+    id: string;
+    publicName: string;
+    slug: string;
+    whatsappPhoneCiphertext: Uint8Array<ArrayBufferLike> | null;
+  };
+  items: Array<{
+    offerId: string;
+    productName: string;
+    quantity: number;
+    unitPriceCents: number;
+    totalCents: number;
+  }>;
+}): OrderView {
+  const whatsappPhone = order.pharmacy.whatsappPhoneCiphertext
+    ? decryptPiiField(Buffer.from(order.pharmacy.whatsappPhoneCiphertext))
+    : null;
+  const items = order.items.map(toOrderItemView);
+  const whatsappUrl = whatsappPhone ? buildWhatsAppUrl(whatsappPhone, buildWhatsAppMessage({
+    id: order.id,
+    totalCents: order.totalCents,
+    estimatedMinutes: order.estimatedMinutes,
+    pharmacyName: order.pharmacy.publicName,
+    items
+  })) : null;
+
+  return {
+    id: order.id,
+    clientRequestId: order.clientRequestId,
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+    subtotalCents: order.subtotalCents,
+    deliveryFeeCents: order.deliveryFeeCents,
+    platformFeeCents: order.platformFeeCents,
+    totalCents: order.totalCents,
+    distanceMeters: order.distanceMeters,
+    estimatedMinutes: order.estimatedMinutes,
+    pharmacyId: order.pharmacy.id,
+    pharmacyName: order.pharmacy.publicName,
+    pharmacySlug: order.pharmacy.slug,
+    whatsappUrl,
+    items
+  };
+}
+
+async function getPharmacyLocation(tx: Prisma.TransactionClient, pharmacyId: string) {
+  const address = await tx.address.findFirst({
+    where: {
+      pharmacyId,
+      latitude: { not: null },
+      longitude: { not: null }
+    },
+    select: {
+      latitude: true,
+      longitude: true
+    }
+  });
+
+  if (!address || address.latitude === null || address.longitude === null) {
+    throw new Error("Pharmacy location not configured");
+  }
+
+  return {
+    latitude: Number(address.latitude),
+    longitude: Number(address.longitude)
+  };
+}
+
+async function loadOrderView(tx: Prisma.TransactionClient, orderId: string): Promise<OrderView> {
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    select: {
+      id: true,
+      clientRequestId: true,
+      status: true,
+      paymentStatus: true,
+      subtotalCents: true,
+      deliveryFeeCents: true,
+      platformFeeCents: true,
+      totalCents: true,
+      distanceMeters: true,
+      estimatedMinutes: true,
+      pharmacy: {
+        select: {
+          id: true,
+          publicName: true,
+          slug: true,
+          whatsappPhoneCiphertext: true
+        }
+      },
+      items: {
+        select: {
+          offerId: true,
+          productName: true,
+          quantity: true,
+          unitPriceCents: true,
+          totalCents: true
+        }
+      }
+    }
+  });
+
+  if (!order) {
+    throw new Error("Order not found");
+  }
+
+  return toOrderView(order);
+}
+
+export async function createOrderFromOffer(input: CreateOrderInput, customerId: string): Promise<OrderView> {
+  if (!Number.isInteger(input.quantity) || input.quantity < 1) {
+    throw new Error("Quantity must be at least 1");
+  }
+
+  const clientRequestId = input.clientRequestId?.trim() || null;
+
+  return prisma.$transaction(async (tx) => {
+    if (clientRequestId) {
+      const existing = await tx.order.findUnique({
+        where: { clientRequestId },
+        select: { id: true }
+      });
+
+      if (existing) {
+        return loadOrderView(tx, existing.id);
+      }
+    }
+
+    const offer = await tx.pharmacyOffer.findUnique({
+      where: { id: input.offerId },
+      select: {
+        id: true,
+        version: true,
+        priceCents: true,
+        stockQuantity: true,
+        reservedQuantity: true,
+        isAvailable: true,
+        product: {
+          select: {
+            id: true,
+            name: true,
+            status: true
+          }
+        },
+        pharmacy: {
+          select: {
+            id: true,
+            publicName: true,
+            slug: true,
+            status: true,
+            averagePreparationMinutes: true,
+            whatsappPhoneCiphertext: true
+          }
+        }
+      }
+    });
+
+    if (!offer) {
+      throw new Error("Offer not found");
+    }
+
+    if (offer.product.status !== ProductStatus.ACTIVE) {
+      throw new Error("Product is not active");
+    }
+
+    if (offer.pharmacy.status !== PharmacyStatus.APPROVED) {
+      throw new Error("Pharmacy is not approved");
+    }
+
+    if (!offer.pharmacy.whatsappPhoneCiphertext) {
+      throw new Error("Pharmacy WhatsApp not configured");
+    }
+
+    if (!offer.isAvailable) {
+      throw new Error("Offer is not available");
+    }
+
+    const availableQuantity = Math.max(offer.stockQuantity - offer.reservedQuantity, 0);
+    if (availableQuantity < input.quantity) {
+      throw new Error("Insufficient stock");
+    }
+
+    const pharmacyLocation = await getPharmacyLocation(tx, offer.pharmacy.id);
+    const distanceMeters = distanceMetersBetween(
+      {
+        latitude: input.customerLatitude,
+        longitude: input.customerLongitude
+      },
+      pharmacyLocation
+    );
+    const estimatedMinutes = estimateDeliveryMinutes(distanceMeters, offer.pharmacy.averagePreparationMinutes);
+    const subtotalCents = offer.priceCents * input.quantity;
+    const deliveryFeeCents = 0;
+    const platformFeeCents = 0;
+    const totalCents = subtotalCents + deliveryFeeCents + platformFeeCents;
+
+    const updated = await tx.pharmacyOffer.updateMany({
+      where: {
+        id: offer.id,
+        version: offer.version,
+        stockQuantity: offer.stockQuantity,
+        reservedQuantity: offer.reservedQuantity,
+        isAvailable: true
+      },
+      data: {
+        reservedQuantity: { increment: input.quantity },
+        version: { increment: 1 }
+      }
+    });
+
+    if (updated.count !== 1) {
+      throw new Error("Offer changed while reserving");
+    }
+
+    const order = await tx.order.create({
+      data: {
+        ...(clientRequestId ? { clientRequestId } : {}),
+        customerId,
+        pharmacyId: offer.pharmacy.id,
+        status: OrderStatus.AWAITING_PHARMACY,
+        paymentStatus: PaymentStatus.NOT_STARTED,
+        subtotalCents,
+        deliveryFeeCents,
+        platformFeeCents,
+        totalCents,
+        distanceMeters,
+        estimatedMinutes,
+        items: {
+          create: [
+            {
+              offerId: offer.id,
+              productName: offer.product.name,
+              unitPriceCents: offer.priceCents,
+              quantity: input.quantity,
+              totalCents: subtotalCents
+            }
+          ]
+        }
+      },
+      select: {
+        id: true
+      }
+    });
+
+    await tx.stockReservation.create({
+      data: {
+        orderId: order.id,
+        offerId: offer.id,
+        quantity: input.quantity,
+        expiresAt: new Date(Date.now() + DEFAULT_RESERVATION_MINUTES * 60 * 1000)
+      }
+    });
+
+    const orderView = await loadOrderView(tx, order.id);
+
+    if (orderView.whatsappUrl) {
+      await tx.whatsAppMessage.create({
+        data: {
+          pharmacyId: offer.pharmacy.id,
+          orderId: order.id,
+          direction: WhatsAppMessageDirection.OUTBOUND,
+          messageType: "order_created",
+          payload: {
+            whatsappUrl: orderView.whatsappUrl,
+            totalCents,
+            estimatedMinutes,
+            clientRequestId
+          }
+        }
+      });
+    }
+
+    return orderView;
+  });
+}
+
+export async function getOrderForActor(orderId: string, actorId: string, actorRole: "ADMIN" | "PHARMACY" | "CUSTOMER") {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: {
+      id: true,
+      customerId: true,
+      pharmacy: {
+        select: {
+          ownerId: true
+        }
+      }
+    }
+  });
+
+  if (!order) {
+    throw new Error("Order not found");
+  }
+
+  if (actorRole !== "ADMIN" && order.customerId !== actorId && order.pharmacy.ownerId !== actorId) {
+    throw new Error("Forbidden");
+  }
+
+  return prisma.$transaction((tx) => loadOrderView(tx, orderId));
+}
+
+export async function confirmOwnOrder(orderId: string, ownerId: string): Promise<OrderView> {
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        status: true,
+        pharmacyId: true,
+        pharmacy: {
+          select: {
+            ownerId: true,
+          }
+        }
+      }
+    });
+
+    if (!order) {
+      throw new Error("Order not found");
+    }
+
+    if (order.pharmacy.ownerId !== ownerId) {
+      throw new Error("Forbidden");
+    }
+
+    if (order.status !== OrderStatus.AWAITING_PHARMACY) {
+      throw new Error("Order cannot be confirmed");
+    }
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: OrderStatus.CONFIRMED_BY_PHARMACY,
+        pharmacyConfirmedAt: new Date()
+      }
+    });
+
+    await tx.whatsAppMessage.create({
+      data: {
+        pharmacyId: order.pharmacyId,
+        orderId: order.id,
+        direction: WhatsAppMessageDirection.OUTBOUND,
+        messageType: "order_confirmed",
+        payload: {
+          orderId: order.id,
+          status: OrderStatus.CONFIRMED_BY_PHARMACY
+        }
+      }
+    });
+
+    return loadOrderView(tx, order.id);
+  });
+}
