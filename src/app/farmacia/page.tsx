@@ -5,7 +5,7 @@ export default function PharmacyPage() {
   return (
     <main className="app-shell">
       <PublicHeader active="dashboard" />
-      <PharmacyDashboard />
+      <PharmacyDashboard section="overview" />
     </main>
   );
 }

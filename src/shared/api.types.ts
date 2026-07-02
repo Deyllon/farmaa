@@ -28,6 +28,8 @@ export type PublicOfferDto = {
     category: string;
     status: string;
   };
+  distanceMeters: number | null;
+  estimatedMinutes: number | null;
   pharmacy: {
     id: string;
     publicName: string;
@@ -40,6 +42,9 @@ export type PublicOfferDto = {
 export type UserAddressDto = {
   id: string;
   label: string | null;
+  street: string;
+  number: string | null;
+  complement: string | null;
   city: string;
   state: string;
   hasCoordinates: boolean;
@@ -57,6 +62,18 @@ export type OrderResultDto = {
   pharmacyName: string;
   pharmacySlug: string;
   whatsappUrl: string | null;
+  items: Array<{
+    offerId: string;
+    productName: string;
+    quantity: number;
+    unitPriceCents: number;
+    totalCents: number;
+  }>;
+};
+
+export type OrderQuoteDto = {
+  distanceMeters: number;
+  estimatedMinutes: number;
 };
 
 export type PharmacyProfileDto = {
@@ -105,4 +122,40 @@ export type PharmacyOfferDto = {
   reservedQuantity: number;
   availableQuantity: number;
   isAvailable: boolean;
+};
+
+export type AdminPendingPharmacyDto = {
+  id: string;
+  publicName: string;
+  slug: string;
+  status: string;
+  deliveryRadiusMeters: number;
+  averagePreparationMinutes: number;
+  createdAt: string;
+};
+
+export type AdminDashboardDto = {
+  summary: {
+    totalOrders: number;
+    approvedPharmacies: number;
+    pendingPharmacies: number;
+    activeProducts: number;
+  };
+  topPharmacies: Array<{
+    pharmacyId: string;
+    publicName: string;
+    orderCount: number;
+    revenueCents: number;
+  }>;
+  topProducts: Array<{
+    productId: string;
+    name: string;
+    quantity: number;
+    orderCount: number;
+  }>;
+};
+
+export type AdminBootstrapResultDto = {
+  mode: "created" | "promoted";
+  user: AuthUserDto;
 };

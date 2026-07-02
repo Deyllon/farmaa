@@ -4,6 +4,7 @@ export type ProductListFilters = {
   query?: string;
   category?: ProductCategory;
   status?: ProductStatus;
+  featured?: boolean;
 };
 
 export type ProductView = {

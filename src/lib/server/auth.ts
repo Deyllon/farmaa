@@ -7,11 +7,13 @@ import { type NextRequest, NextResponse } from "next/server";
 import { SignJWT, jwtVerify } from "jose";
 
 import { prisma } from "@/lib/prisma";
+import { isValidCnpj, normalizeDigits } from "@/lib/brazil";
 import { readServerEnv } from "@/lib/server/env";
-import { encryptEmail, encryptPhone } from "@/lib/server/pii";
+import { encryptDocument, encryptEmail, encryptPhone } from "@/lib/server/pii";
 import { hashPassword, verifyPassword } from "@/lib/server/password";
 import { toDbBytes } from "@/lib/server/bytes";
 import { createUniquePharmacySlug } from "@/lib/server/slug";
+import { resolveAddressCoordinates } from "@/lib/server/geo";
 
 import type {
   AuthIdentity,
@@ -319,6 +321,20 @@ export async function registerAccount(input: RegisterInput, request?: NextReques
   const phoneData = encryptPhone(phone);
 
   const registrationAddress = input.address;
+  const resolvedCoordinates = registrationAddress
+    ? await resolveAddressCoordinates({
+        label: registrationAddress.label,
+        street: registrationAddress.street || "",
+        number: registrationAddress.number,
+        district: registrationAddress.district,
+        city: registrationAddress.city || "",
+        state: registrationAddress.state || "",
+        postalCode: registrationAddress.postalCode,
+        latitude: registrationAddress.latitude,
+        longitude: registrationAddress.longitude
+      })
+    : { latitude: null, longitude: null };
+
   const addressData =
     registrationAddress &&
     registrationAddress.street &&
@@ -333,8 +349,8 @@ export async function registerAccount(input: RegisterInput, request?: NextReques
           city: registrationAddress.city.trim(),
           state: registrationAddress.state.trim(),
           postalCode: registrationAddress.postalCode?.trim() || null,
-          latitude: registrationAddress.latitude ?? null,
-          longitude: registrationAddress.longitude ?? null
+          latitude: resolvedCoordinates.latitude,
+          longitude: resolvedCoordinates.longitude
         }
       : null;
 
@@ -353,38 +369,66 @@ export async function registerAccount(input: RegisterInput, request?: NextReques
 
     if (input.accountType === "pharmacy") {
       const publicName = input.pharmacyName?.trim() || input.name?.trim() || "Farmácia";
+      const pharmacyCnpj = input.pharmacyCnpj?.trim() || "";
+      const pharmacyWhatsapp = input.pharmacyWhatsapp?.trim() || "";
+
+      if (!pharmacyCnpj) {
+        throw new Error("Informe o CNPJ da farmácia.");
+      }
+
+      if (!pharmacyWhatsapp) {
+        throw new Error("Informe o WhatsApp da farmácia.");
+      }
+
+      if (!isValidCnpj(pharmacyCnpj)) {
+        throw new Error("Informe um CNPJ válido.");
+      }
+
+      if (!/^55\d{10,11}$/.test(normalizeDigits(pharmacyWhatsapp))) {
+        throw new Error("Informe um WhatsApp brasileiro válido para a farmácia.");
+      }
+
+      if (!registrationAddress || !addressData) {
+        throw new Error("Informe o endereço da farmácia.");
+      }
+
       const slug = await createUniquePharmacySlug(publicName);
+      const cnpjData = encryptDocument(pharmacyCnpj);
+      const whatsappPhone = normalizeBrazilianPhone(pharmacyWhatsapp);
+      const whatsappData = encryptPhone(whatsappPhone);
       const pharmacy = await tx.pharmacy.create({
         data: {
           ownerId: createdUser.id,
           publicName,
           slug,
           phoneCiphertext: toDbBytes(phoneData.ciphertext),
-          phoneBlindIndex: phoneData.blindIndex
+          phoneBlindIndex: phoneData.blindIndex,
+          cnpjCiphertext: toDbBytes(cnpjData.ciphertext),
+          cnpjBlindIndex: cnpjData.blindIndex,
+          whatsappPhoneCiphertext: toDbBytes(whatsappData.ciphertext),
+          whatsappPhoneBlindIndex: whatsappData.blindIndex
         }
       });
 
-      if (addressData) {
-        await tx.address.create({
-          data: {
-            pharmacyId: pharmacy.id,
-            label: addressData.label,
-            streetCiphertext: toDbBytes(encryptText(addressData.street)),
-            numberCiphertext:
-              addressData.number === null ? null : toDbBytes(encryptText(addressData.number)),
-            complementCiphertext:
-              addressData.complement === null ? null : toDbBytes(encryptText(addressData.complement)),
-            districtCiphertext:
-              addressData.district === null ? null : toDbBytes(encryptText(addressData.district)),
-            city: addressData.city,
-            state: addressData.state,
-            postalCodeCiphertext:
-              addressData.postalCode === null ? null : toDbBytes(encryptText(addressData.postalCode)),
-            latitude: addressData.latitude,
-            longitude: addressData.longitude
-          }
-        });
-      }
+      await tx.address.create({
+        data: {
+          pharmacyId: pharmacy.id,
+          label: addressData.label,
+          streetCiphertext: toDbBytes(encryptText(addressData.street)),
+          numberCiphertext:
+            addressData.number === null ? null : toDbBytes(encryptText(addressData.number)),
+          complementCiphertext:
+            addressData.complement === null ? null : toDbBytes(encryptText(addressData.complement)),
+          districtCiphertext:
+            addressData.district === null ? null : toDbBytes(encryptText(addressData.district)),
+          city: addressData.city,
+          state: addressData.state,
+          postalCodeCiphertext:
+            addressData.postalCode === null ? null : toDbBytes(encryptText(addressData.postalCode)),
+          latitude: addressData.latitude,
+          longitude: addressData.longitude
+        }
+      });
     } else if (addressData) {
       await tx.address.create({
         data: {

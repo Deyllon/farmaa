@@ -11,11 +11,7 @@ export default function RegisterPage() {
         <div className="auth-copy">
           <p>{brand.tagline}</p>
           <h1>Criar conta na Farmaa</h1>
-          <span>Cadastre-se como cliente ou farmácia para começar a operar na plataforma.</span>
-        </div>
-
-        <div className="auth-visual">
-          <img src="/brand-reference.jpeg" alt="" />
+          <span>Cadastre-se como cliente ou farmacia para comecar a operar na plataforma.</span>
         </div>
       </section>
 

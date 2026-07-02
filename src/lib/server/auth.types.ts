@@ -9,6 +9,8 @@ export type RegisterInput = {
   password: string;
   accountType: AuthAccountType;
   pharmacyName?: string;
+  pharmacyCnpj?: string;
+  pharmacyWhatsapp?: string;
   address?: RegisterAddressInput | null;
 };
 

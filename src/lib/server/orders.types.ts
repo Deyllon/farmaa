@@ -1,10 +1,11 @@
 import { type OrderStatus, type PaymentStatus } from "@prisma/client";
 
 export type CreateOrderInput = {
-  offerId: string;
-  quantity: number;
-  customerLatitude: number;
-  customerLongitude: number;
+  items: Array<{
+    offerId: string;
+    quantity: number;
+  }>;
+  deliveryAddressId: string;
   clientRequestId?: string;
 };
 

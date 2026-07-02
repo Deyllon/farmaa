@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import {
   isValidBrazilianDdd,
   isValidBrazilianPhoneDigits,
+  isValidCnpj,
   normalizeCep,
   normalizeDigits,
   validatePasswordStrength
@@ -20,18 +21,18 @@ function uniqueRegisterErrorMessage(error: unknown): string | null {
 
   const target = Array.isArray(error.meta?.target) ? error.meta.target.map(String) : [];
   if (target.includes("email_blind_index") || target.includes("emailBlindIndex")) {
-    return "Já existe uma conta com este email.";
+    return "Ja existe uma conta com este email.";
   }
 
   if (target.includes("phone_blind_index") || target.includes("phoneBlindIndex")) {
-    return "Este telefone já está em uso.";
+    return "Este telefone ja esta em uso.";
   }
 
   if (target.includes("slug")) {
-    return "Já existe uma farmácia com este nome.";
+    return "Ja existe uma farmacia com este nome.";
   }
 
-  return "Já existe um cadastro com esses dados.";
+  return "Ja existe um cadastro com esses dados.";
 }
 
 export async function POST(request: NextRequest) {
@@ -47,6 +48,8 @@ export async function POST(request: NextRequest) {
       password?: string;
       accountType?: "customer" | "pharmacy";
       pharmacyName?: string;
+      pharmacyCnpj?: string;
+      pharmacyWhatsapp?: string;
       address?: {
         label?: string | null;
         postalCode?: string | null;
@@ -68,14 +71,22 @@ export async function POST(request: NextRequest) {
     const phone = body.phone?.trim() || "";
     const phoneDdd = normalizeDigits(body.phoneDdd || "");
     const phoneNumber = normalizeDigits(body.phoneNumber || "");
-    const formattedPhone = phone || (phoneDdd && phoneNumber ? `55${phoneDdd}${phoneNumber}` : "");
+    const pharmacyWhatsappDigits = normalizeDigits(body.pharmacyWhatsapp || "");
+    const formattedPhone =
+      phone ||
+      (phoneDdd && phoneNumber ? `55${phoneDdd}${phoneNumber}` : "") ||
+      (accountType === "pharmacy" ? pharmacyWhatsappDigits : "");
 
-    if (!email) {
-      return Response.json({ error: "Informe um email válido." }, { status: 400 });
+    if (accountType !== "customer" && accountType !== "pharmacy") {
+      return Response.json({ error: "Selecione o tipo de conta." }, { status: 400 });
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return Response.json({ error: "Informe um email válido." }, { status: 400 });
+    if (accountType === "customer" && !name) {
+      return Response.json({ error: "Informe seu nome." }, { status: 400 });
+    }
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return Response.json({ error: "Informe um email valido." }, { status: 400 });
     }
 
     if (!password) {
@@ -87,24 +98,43 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: passwordIssue }, { status: 400 });
     }
 
-    if (accountType !== "customer" && accountType !== "pharmacy") {
-      return Response.json({ error: "Selecione o tipo de conta." }, { status: 400 });
-    }
-
     if (!formattedPhone) {
-      return Response.json({ error: "Informe o DDD e o número de telefone." }, { status: 400 });
+      return Response.json({ error: "Informe o DDD e o numero de telefone." }, { status: 400 });
     }
 
     if (!isValidBrazilianPhoneDigits(formattedPhone)) {
-      return Response.json({ error: "Telefone brasileiro inválido. Use DDD com 2 dígitos e número com 8 ou 9 dígitos." }, { status: 400 });
+      return Response.json(
+        { error: "Telefone brasileiro invalido. Use DDD com 2 digitos e numero com 8 ou 9 digitos." },
+        { status: 400 }
+      );
     }
 
     if (!isValidBrazilianDdd(phoneDdd || formattedPhone.slice(2, 4))) {
-      return Response.json({ error: "DDD inválido." }, { status: 400 });
+      return Response.json({ error: "DDD invalido." }, { status: 400 });
+    }
+
+    if (accountType === "customer" && (!phoneDdd || !phoneNumber)) {
+      return Response.json({ error: "Informe o DDD e o numero de telefone." }, { status: 400 });
     }
 
     if (accountType === "pharmacy" && !body.pharmacyName?.trim()) {
-      return Response.json({ error: "Informe o nome da farmácia." }, { status: 400 });
+      return Response.json({ error: "Informe o nome da farmacia." }, { status: 400 });
+    }
+
+    if (accountType === "pharmacy" && !body.pharmacyCnpj?.trim()) {
+      return Response.json({ error: "Informe o CNPJ da farmacia." }, { status: 400 });
+    }
+
+    if (accountType === "pharmacy" && !isValidCnpj(body.pharmacyCnpj || "")) {
+      return Response.json({ error: "Informe um CNPJ valido." }, { status: 400 });
+    }
+
+    if (accountType === "pharmacy" && !body.pharmacyWhatsapp?.trim()) {
+      return Response.json({ error: "Informe o WhatsApp da farmacia." }, { status: 400 });
+    }
+
+    if (accountType === "pharmacy" && !isValidBrazilianPhoneDigits(pharmacyWhatsappDigits)) {
+      return Response.json({ error: "Informe um WhatsApp brasileiro valido para a farmacia." }, { status: 400 });
     }
 
     const address = body.address;
@@ -122,19 +152,24 @@ export async function POST(request: NextRequest) {
         ].some((value) => typeof value === "string" && value.trim().length > 0)
     );
 
-    if (addressHasAnyValue) {
-      const postalCode = normalizeCep(address?.postalCode || "");
-      const street = address?.street?.trim() || "";
-      const city = address?.city?.trim() || "";
-      const state = address?.state?.trim() || "";
+    if (!addressHasAnyValue) {
+      return Response.json(
+        { error: accountType === "pharmacy" ? "Informe o endereco da farmacia." : "Informe o seu endereco." },
+        { status: 400 }
+      );
+    }
 
-      if (postalCode.length !== 8) {
-        return Response.json({ error: "Informe um CEP válido." }, { status: 400 });
-      }
+    const postalCode = normalizeCep(address?.postalCode || "");
+    const street = address?.street?.trim() || "";
+    const city = address?.city?.trim() || "";
+    const state = address?.state?.trim() || "";
 
-      if (!street || !city || !state) {
-        return Response.json({ error: "Complete rua, cidade e estado do endereço." }, { status: 400 });
-      }
+    if (postalCode.length !== 8) {
+      return Response.json({ error: "Informe um CEP valido." }, { status: 400 });
+    }
+
+    if (!street || !city || !state) {
+      return Response.json({ error: "Complete rua, cidade e estado do endereco." }, { status: 400 });
     }
 
     const { user, tokens } = await registerAccount(
@@ -145,20 +180,20 @@ export async function POST(request: NextRequest) {
         password,
         accountType,
         pharmacyName: body.pharmacyName?.trim() || undefined,
-        address: addressHasAnyValue
-          ? {
-              label: address?.label || undefined,
-              postalCode: normalizeCep(address?.postalCode || ""),
-              street: address?.street || undefined,
-              number: address?.number || undefined,
-              complement: address?.complement || undefined,
-              district: address?.district || undefined,
-              city: address?.city || undefined,
-              state: address?.state || undefined,
-              latitude: address?.latitude ?? null,
-              longitude: address?.longitude ?? null
-            }
-          : null
+        pharmacyCnpj: body.pharmacyCnpj?.trim() || undefined,
+        pharmacyWhatsapp: body.pharmacyWhatsapp?.trim() || undefined,
+        address: {
+          label: address?.label || undefined,
+          postalCode,
+          street: address?.street || undefined,
+          number: address?.number || undefined,
+          complement: address?.complement || undefined,
+          district: address?.district || undefined,
+          city: address?.city || undefined,
+          state: address?.state || undefined,
+          latitude: address?.latitude ?? null,
+          longitude: address?.longitude ?? null
+        }
       },
       request
     );
@@ -175,6 +210,6 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     const message = uniqueRegisterErrorMessage(error);
-    return Response.json({ error: message || "Não foi possível concluir" }, { status: 400 });
+    return Response.json({ error: message || "Nao foi possivel concluir" }, { status: 400 });
   }
 }

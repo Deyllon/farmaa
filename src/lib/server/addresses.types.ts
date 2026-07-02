@@ -21,6 +21,9 @@ export type AddressUpdateInput = AddressUpsertInput;
 export type AddressView = {
   id: string;
   label: string | null;
+  street: string;
+  number: string | null;
+  complement: string | null;
   city: string;
   state: string;
   hasCoordinates: boolean;

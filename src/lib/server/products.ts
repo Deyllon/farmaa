@@ -44,9 +44,55 @@ export async function listProducts(filters: ProductListFilters = {}): Promise<Pr
     ];
   }
 
+  if (filters.featured) {
+    const bestSellers = await prisma.orderItem.groupBy({
+      by: ["offerId"],
+      _sum: {
+        quantity: true
+      },
+      orderBy: {
+        _sum: {
+          quantity: "desc"
+        }
+      },
+      take: 24
+    });
+
+    const offers = await prisma.pharmacyOffer.findMany({
+      where: {
+        id: { in: bestSellers.map((item) => item.offerId) },
+        product: where
+      },
+      select: {
+        id: true,
+        productId: true
+      }
+    });
+
+    const productIdsByOffer = new Map(offers.map((offer) => [offer.id, offer.productId]));
+    const rankedProductIds = Array.from(
+      new Set(bestSellers.map((item) => productIdsByOffer.get(item.offerId)).filter((value): value is string => Boolean(value)))
+    );
+
+    if (rankedProductIds.length > 0) {
+      const products = await prisma.product.findMany({
+        where: {
+          ...where,
+          id: { in: rankedProductIds }
+        }
+      });
+
+      const rankById = new Map(rankedProductIds.map((id, index) => [id, index]));
+      return products
+        .sort((left, right) => (rankById.get(left.id) ?? 999) - (rankById.get(right.id) ?? 999))
+        .map(toView);
+    }
+  }
+
   const products = await prisma.product.findMany({
     where,
-    orderBy: [{ status: "asc" }, { name: "asc" }]
+    orderBy: [{ status: "asc" }, { name: "asc" }],
+    take: filters.featured ? 8 : undefined
   });
 
   return products.map(toView);

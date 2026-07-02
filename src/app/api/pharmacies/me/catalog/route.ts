@@ -14,6 +14,7 @@ export async function POST(request: NextRequest) {
   }
 
   const body = (await request.json()) as {
+    productId?: string;
     name?: string;
     brand?: string | null;
     description?: string | null;
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
     parseEnumValue(body.category ?? null, Object.values(ProductCategory)) ?? ProductCategory.OTHER;
 
   const result = await createOwnCatalogItem(authResult.auth.id, {
+    productId: body.productId,
     name: body.name,
     brand: body.brand,
     description: body.description,

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 
 import { ServiceWorkerRegistration } from "@/components/service-worker-registration";
+import { SiteFooter } from "@/components/site-footer";
 import { brand } from "@/lib/brand";
 
 import "./globals.css";
@@ -35,6 +36,7 @@ export default function RootLayout({
       <body>
         <ServiceWorkerRegistration />
         {children}
+        <SiteFooter />
       </body>
     </html>
   );

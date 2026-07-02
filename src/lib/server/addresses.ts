@@ -3,12 +3,17 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { encryptText } from "@/lib/server/crypto";
 import { toDbBytes } from "@/lib/server/bytes";
+import { resolveAddressCoordinates } from "@/lib/server/geo";
+import { decryptPiiField } from "@/lib/server/pii";
 
 import type { AddressOwnerInput, AddressUpdateInput, AddressUpsertInput, AddressView } from "./addresses.types";
 
 function toView(address: {
   id: string;
   label: string | null;
+  streetCiphertext: Uint8Array<ArrayBufferLike>;
+  numberCiphertext: Uint8Array<ArrayBufferLike> | null;
+  complementCiphertext: Uint8Array<ArrayBufferLike> | null;
   city: string;
   state: string;
   latitude: unknown;
@@ -17,6 +22,9 @@ function toView(address: {
   return {
     id: address.id,
     label: address.label,
+    street: decryptPiiField(Buffer.from(address.streetCiphertext)),
+    number: address.numberCiphertext ? decryptPiiField(Buffer.from(address.numberCiphertext)) : null,
+    complement: address.complementCiphertext ? decryptPiiField(Buffer.from(address.complementCiphertext)) : null,
     city: address.city,
     state: address.state,
     hasCoordinates: address.latitude !== null && address.longitude !== null,
@@ -33,7 +41,19 @@ function encryptOptionalValue(value: string | null | undefined) {
   return toDbBytes(encryptText(value.trim()));
 }
 
-function buildAddressData(input: AddressUpsertInput) {
+async function buildAddressData(input: AddressUpsertInput) {
+  const coordinates = await resolveAddressCoordinates({
+    label: input.label,
+    street: input.street,
+    number: input.number,
+    district: input.district,
+    city: input.city,
+    state: input.state,
+    postalCode: input.postalCode,
+    latitude: input.latitude,
+    longitude: input.longitude
+  });
+
   return {
     label: input.label?.trim() || "Principal",
     streetCiphertext: toDbBytes(encryptText(input.street.trim())),
@@ -43,8 +63,8 @@ function buildAddressData(input: AddressUpsertInput) {
     city: input.city.trim(),
     state: input.state.trim(),
     postalCodeCiphertext: encryptOptionalValue(input.postalCode),
-    latitude: input.latitude ?? null,
-    longitude: input.longitude ?? null
+    latitude: coordinates.latitude,
+    longitude: coordinates.longitude
   };
 }
 
@@ -52,11 +72,14 @@ async function createAddressRecord(owner: AddressOwnerInput, input: AddressUpser
   const address = await prisma.address.create({
     data: {
       ...owner,
-      ...buildAddressData(input)
+      ...(await buildAddressData(input))
     },
     select: {
       id: true,
       label: true,
+      streetCiphertext: true,
+      numberCiphertext: true,
+      complementCiphertext: true,
       city: true,
       state: true,
       latitude: true,
@@ -73,6 +96,9 @@ export async function listOwnAddresses(userId: string): Promise<AddressView[]> {
     select: {
       id: true,
       label: true,
+      streetCiphertext: true,
+      numberCiphertext: true,
+      complementCiphertext: true,
       city: true,
       state: true,
       latitude: true,
@@ -108,10 +134,13 @@ export async function updateOwnAddress(
 
   const address = await prisma.address.update({
     where: { id: current.id },
-    data: buildAddressData(input),
+    data: await buildAddressData(input),
     select: {
       id: true,
       label: true,
+      streetCiphertext: true,
+      numberCiphertext: true,
+      complementCiphertext: true,
       city: true,
       state: true,
       latitude: true,

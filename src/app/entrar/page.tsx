@@ -11,11 +11,7 @@ export default function LoginPage() {
         <div className="auth-copy">
           <p>{brand.tagline}</p>
           <h1>Entrar na Farmaa</h1>
-          <span>Use sua conta para acompanhar pedidos e salvar seus endereços.</span>
-        </div>
-
-        <div className="auth-visual">
-          <img src="/brand-reference.jpeg" alt="" />
+          <span>Use sua conta para acompanhar pedidos e salvar seus enderecos.</span>
         </div>
       </section>
 

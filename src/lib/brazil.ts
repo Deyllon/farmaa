@@ -76,6 +76,49 @@ export function normalizeCep(value: string): string {
   return normalizeDigits(value).slice(0, 8);
 }
 
+export function formatCnpjInput(value: string): string {
+  const digits = normalizeDigits(value).slice(0, 14);
+
+  if (digits.length <= 2) {
+    return digits;
+  }
+
+  if (digits.length <= 5) {
+    return `${digits.slice(0, 2)}.${digits.slice(2)}`;
+  }
+
+  if (digits.length <= 8) {
+    return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5)}`;
+  }
+
+  if (digits.length <= 12) {
+    return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8)}`;
+  }
+
+  return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`;
+}
+
+export function isValidCnpj(value: string): boolean {
+  const digits = normalizeDigits(value);
+  if (digits.length !== 14 || /^(\d)\1{13}$/.test(digits)) {
+    return false;
+  }
+
+  const calculateCheckDigit = (base: string, factors: number[]) => {
+    const total = factors.reduce((sum, factor, index) => sum + Number(base[index]) * factor, 0);
+    const remainder = total % 11;
+    return remainder < 2 ? 0 : 11 - remainder;
+  };
+
+  const firstDigit = calculateCheckDigit(digits.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  const secondDigit = calculateCheckDigit(
+    `${digits.slice(0, 12)}${firstDigit}`,
+    [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+  );
+
+  return digits.endsWith(`${firstDigit}${secondDigit}`);
+}
+
 export function parseBrazilianMoneyToCents(value: string): number | null {
   const cleaned = value.trim().replace(/\s+/g, "").replace(/\./g, "").replace(",", ".");
   if (!cleaned) {

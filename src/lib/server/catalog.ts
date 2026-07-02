@@ -47,20 +47,43 @@ export async function createOwnCatalogItem(ownerId: string, input: PharmacyCatal
 
   const discountPercent = normalizeDiscountPercent(input.discountPercent);
   const finalPriceCents = calcFinalPriceCents(input.basePriceCents, discountPercent);
-  const slug = await createUniqueProductSlug(input.name);
 
   return prisma.$transaction(async (tx) => {
-    const product = await tx.product.create({
-      data: {
-        name: input.name.trim(),
-        slug,
-        description: input.description?.trim() || null,
-        brand: input.brand?.trim() || null,
-        ean: input.ean?.trim() || null,
-        category: input.category,
-        status: ProductStatus.ACTIVE
-      }
+    const product = input.productId
+      ? await tx.product.findUnique({
+          where: { id: input.productId }
+        })
+      : await tx.product.create({
+          data: {
+            name: input.name.trim(),
+            slug: await createUniqueProductSlug(input.name),
+            description: input.description?.trim() || null,
+            brand: input.brand?.trim() || null,
+            ean: input.ean?.trim() || null,
+            category: input.category,
+            status: ProductStatus.ACTIVE
+          }
+        });
+
+    if (!product) {
+      throw new Error("Product not found");
+    }
+
+    if (product.status !== ProductStatus.ACTIVE) {
+      throw new Error("Product must be active");
+    }
+
+    const existingOffer = await tx.pharmacyOffer.findFirst({
+      where: {
+        pharmacyId: pharmacy.id,
+        productId: product.id
+      },
+      select: { id: true }
     });
+
+    if (existingOffer) {
+      throw new Error("Produto ja existe no catalogo da farmacia.");
+    }
 
     const offer = await tx.pharmacyOffer.create({
       data: {

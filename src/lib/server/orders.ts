@@ -191,6 +191,118 @@ function toPharmacyOrderDto(order: {
   };
 }
 
+type OrderOfferSnapshot = {
+  id: string;
+  version: number;
+  priceCents: number;
+  stockQuantity: number;
+  reservedQuantity: number;
+  isAvailable: boolean;
+  product: {
+    id: string;
+    name: string;
+    status: ProductStatus;
+  };
+  pharmacy: {
+    id: string;
+    publicName: string;
+    slug: string;
+    status: PharmacyStatus;
+    averagePreparationMinutes: number;
+    whatsappPhoneCiphertext: Uint8Array<ArrayBufferLike> | null;
+  };
+};
+
+async function loadOrderOffer(tx: Prisma.TransactionClient, offerId: string): Promise<OrderOfferSnapshot | null> {
+  return tx.pharmacyOffer.findUnique({
+    where: { id: offerId },
+    select: {
+      id: true,
+      version: true,
+      priceCents: true,
+      stockQuantity: true,
+      reservedQuantity: true,
+      isAvailable: true,
+      product: {
+        select: {
+          id: true,
+          name: true,
+          status: true
+        }
+      },
+      pharmacy: {
+        select: {
+          id: true,
+          publicName: true,
+          slug: true,
+          status: true,
+          averagePreparationMinutes: true,
+          whatsappPhoneCiphertext: true
+        }
+      }
+    }
+  });
+}
+
+function assertOrderOfferIsUsable(offer: OrderOfferSnapshot) {
+  if (offer.product.status !== ProductStatus.ACTIVE) {
+    throw new Error("Product is not active");
+  }
+
+  if (offer.pharmacy.status !== PharmacyStatus.APPROVED) {
+    throw new Error("Pharmacy is not approved");
+  }
+
+  if (!offer.pharmacy.whatsappPhoneCiphertext) {
+    throw new Error("Pharmacy WhatsApp not configured");
+  }
+
+  if (!offer.isAvailable) {
+    throw new Error("Offer is not available");
+  }
+}
+
+function calculateOrderMetrics(
+  offer: OrderOfferSnapshot,
+  customerLocation: { latitude: number; longitude: number },
+  pharmacyLocation: { latitude: number; longitude: number }
+) {
+  const distanceMeters = distanceMetersBetween(
+    customerLocation,
+    pharmacyLocation
+  );
+  const estimatedMinutes = estimateDeliveryMinutes(distanceMeters, offer.pharmacy.averagePreparationMinutes);
+
+  return {
+    distanceMeters,
+    estimatedMinutes
+  };
+}
+
+async function loadOrderOffers(
+  tx: Prisma.TransactionClient,
+  items: Array<{ offerId: string; quantity: number }>
+): Promise<OrderOfferSnapshot[]> {
+  const offers = await Promise.all(items.map((item) => loadOrderOffer(tx, item.offerId)));
+
+  if (offers.some((offer) => !offer)) {
+    throw new Error("Offer not found");
+  }
+
+  return offers as OrderOfferSnapshot[];
+}
+
+function assertSinglePharmacyOrder(offers: OrderOfferSnapshot[]) {
+  const pharmacyId = offers[0]?.pharmacy.id;
+  if (!pharmacyId) {
+    throw new Error("Order must have at least one item");
+  }
+
+  if (offers.some((offer) => offer.pharmacy.id !== pharmacyId)) {
+    throw new Error("All items must belong to the same pharmacy");
+  }
+}
+
 async function getPharmacyLocation(tx: Prisma.TransactionClient, pharmacyId: string) {
   const address = await tx.address.findFirst({
     where: {
@@ -209,6 +321,36 @@ async function getPharmacyLocation(tx: Prisma.TransactionClient, pharmacyId: str
   }
 
   return {
+    latitude: Number(address.latitude),
+    longitude: Number(address.longitude)
+  };
+}
+
+async function getCustomerDeliveryAddress(
+  tx: Prisma.TransactionClient,
+  customerId: string,
+  deliveryAddressId: string
+) {
+  const address = await tx.address.findFirst({
+    where: {
+      id: deliveryAddressId,
+      userId: customerId,
+      latitude: { not: null },
+      longitude: { not: null }
+    },
+    select: {
+      id: true,
+      latitude: true,
+      longitude: true
+    }
+  });
+
+  if (!address || address.latitude === null || address.longitude === null) {
+    throw new Error("Customer address location not configured");
+  }
+
+  return {
+    id: address.id,
     latitude: Number(address.latitude),
     longitude: Number(address.longitude)
   };
@@ -255,8 +397,42 @@ async function loadOrderView(tx: Prisma.TransactionClient, orderId: string): Pro
   return toOrderView(order);
 }
 
+export async function quoteOrderFromOffer(input: CreateOrderInput, customerId: string): Promise<{
+  distanceMeters: number;
+  estimatedMinutes: number;
+}> {
+  if (!input.items.length) {
+    throw new Error("Order must have at least one item");
+  }
+
+  if (input.items.some((item) => !Number.isInteger(item.quantity) || item.quantity < 1)) {
+    throw new Error("Quantity must be at least 1");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const offers = await loadOrderOffers(tx, input.items);
+    assertSinglePharmacyOrder(offers);
+
+    offers.forEach((offer, index) => {
+      assertOrderOfferIsUsable(offer);
+      const availableQuantity = Math.max(offer.stockQuantity - offer.reservedQuantity, 0);
+      if (availableQuantity < input.items[index].quantity) {
+        throw new Error("Insufficient stock");
+      }
+    });
+
+    const pharmacyLocation = await getPharmacyLocation(tx, offers[0].pharmacy.id);
+    const customerAddress = await getCustomerDeliveryAddress(tx, customerId, input.deliveryAddressId);
+    return calculateOrderMetrics(offers[0], customerAddress, pharmacyLocation);
+  });
+}
+
 export async function createOrderFromOffer(input: CreateOrderInput, customerId: string): Promise<OrderView> {
-  if (!Number.isInteger(input.quantity) || input.quantity < 1) {
+  if (!input.items.length) {
+    throw new Error("Order must have at least one item");
+  }
+
+  if (input.items.some((item) => !Number.isInteger(item.quantity) || item.quantity < 1)) {
     throw new Error("Quantity must be at least 1");
   }
 
@@ -274,97 +450,54 @@ export async function createOrderFromOffer(input: CreateOrderInput, customerId: 
       }
     }
 
-    const offer = await tx.pharmacyOffer.findUnique({
-      where: { id: input.offerId },
-      select: {
-        id: true,
-        version: true,
-        priceCents: true,
-        stockQuantity: true,
-        reservedQuantity: true,
-        isAvailable: true,
-        product: {
-          select: {
-            id: true,
-            name: true,
-            status: true
-          }
-        },
-        pharmacy: {
-          select: {
-            id: true,
-            publicName: true,
-            slug: true,
-            status: true,
-            averagePreparationMinutes: true,
-            whatsappPhoneCiphertext: true
-          }
-        }
+    const offers = await loadOrderOffers(tx, input.items);
+    assertSinglePharmacyOrder(offers);
+
+    offers.forEach((offer, index) => {
+      assertOrderOfferIsUsable(offer);
+      const availableQuantity = Math.max(offer.stockQuantity - offer.reservedQuantity, 0);
+      if (availableQuantity < input.items[index].quantity) {
+        throw new Error("Insufficient stock");
       }
     });
 
-    if (!offer) {
-      throw new Error("Offer not found");
-    }
-
-    if (offer.product.status !== ProductStatus.ACTIVE) {
-      throw new Error("Product is not active");
-    }
-
-    if (offer.pharmacy.status !== PharmacyStatus.APPROVED) {
-      throw new Error("Pharmacy is not approved");
-    }
-
-    if (!offer.pharmacy.whatsappPhoneCiphertext) {
-      throw new Error("Pharmacy WhatsApp not configured");
-    }
-
-    if (!offer.isAvailable) {
-      throw new Error("Offer is not available");
-    }
-
-    const availableQuantity = Math.max(offer.stockQuantity - offer.reservedQuantity, 0);
-    if (availableQuantity < input.quantity) {
-      throw new Error("Insufficient stock");
-    }
-
-    const pharmacyLocation = await getPharmacyLocation(tx, offer.pharmacy.id);
-    const distanceMeters = distanceMetersBetween(
-      {
-        latitude: input.customerLatitude,
-        longitude: input.customerLongitude
-      },
-      pharmacyLocation
+    const pharmacyLocation = await getPharmacyLocation(tx, offers[0].pharmacy.id);
+    const customerAddress = await getCustomerDeliveryAddress(tx, customerId, input.deliveryAddressId);
+    const { distanceMeters, estimatedMinutes } = calculateOrderMetrics(offers[0], customerAddress, pharmacyLocation);
+    const subtotalCents = offers.reduce(
+      (total, offer, index) => total + offer.priceCents * input.items[index].quantity,
+      0
     );
-    const estimatedMinutes = estimateDeliveryMinutes(distanceMeters, offer.pharmacy.averagePreparationMinutes);
-    const subtotalCents = offer.priceCents * input.quantity;
     const deliveryFeeCents = 0;
     const platformFeeCents = 0;
     const totalCents = subtotalCents + deliveryFeeCents + platformFeeCents;
 
-    const updated = await tx.pharmacyOffer.updateMany({
-      where: {
-        id: offer.id,
-        version: offer.version,
-        stockQuantity: offer.stockQuantity,
-        reservedQuantity: offer.reservedQuantity,
-        isAvailable: true
-      },
-      data: {
-        reservedQuantity: { increment: input.quantity },
-        version: { increment: 1 }
-      }
-    });
+    for (const [index, offer] of offers.entries()) {
+      const updated = await tx.pharmacyOffer.updateMany({
+        where: {
+          id: offer.id,
+          version: offer.version,
+          stockQuantity: offer.stockQuantity,
+          reservedQuantity: offer.reservedQuantity,
+          isAvailable: true
+        },
+        data: {
+          reservedQuantity: { increment: input.items[index].quantity },
+          version: { increment: 1 }
+        }
+      });
 
-    if (updated.count !== 1) {
-      throw new Error("Offer changed while reserving");
+      if (updated.count !== 1) {
+        throw new Error("Offer changed while reserving");
+      }
     }
 
     const order = await tx.order.create({
       data: {
         ...(clientRequestId ? { clientRequestId } : {}),
         customerId,
-        pharmacyId: offer.pharmacy.id,
+        pharmacyId: offers[0].pharmacy.id,
+        deliveryAddressId: customerAddress.id,
         status: OrderStatus.AWAITING_PHARMACY,
         paymentStatus: PaymentStatus.NOT_STARTED,
         subtotalCents,
@@ -374,15 +507,13 @@ export async function createOrderFromOffer(input: CreateOrderInput, customerId: 
         distanceMeters,
         estimatedMinutes,
         items: {
-          create: [
-            {
-              offerId: offer.id,
-              productName: offer.product.name,
-              unitPriceCents: offer.priceCents,
-              quantity: input.quantity,
-              totalCents: subtotalCents
-            }
-          ]
+          create: offers.map((offer, index) => ({
+            offerId: offer.id,
+            productName: offer.product.name,
+            unitPriceCents: offer.priceCents,
+            quantity: input.items[index].quantity,
+            totalCents: offer.priceCents * input.items[index].quantity
+          }))
         }
       },
       select: {
@@ -390,13 +521,13 @@ export async function createOrderFromOffer(input: CreateOrderInput, customerId: 
       }
     });
 
-    await tx.stockReservation.create({
-      data: {
+    await tx.stockReservation.createMany({
+      data: offers.map((offer, index) => ({
         orderId: order.id,
         offerId: offer.id,
-        quantity: input.quantity,
+        quantity: input.items[index].quantity,
         expiresAt: new Date(Date.now() + DEFAULT_RESERVATION_MINUTES * 60 * 1000)
-      }
+      }))
     });
 
     const orderView = await loadOrderView(tx, order.id);
@@ -404,7 +535,7 @@ export async function createOrderFromOffer(input: CreateOrderInput, customerId: 
     if (orderView.whatsappUrl) {
       await tx.whatsAppMessage.create({
         data: {
-          pharmacyId: offer.pharmacy.id,
+          pharmacyId: offers[0].pharmacy.id,
           orderId: order.id,
           direction: WhatsAppMessageDirection.OUTBOUND,
           messageType: "order_created",

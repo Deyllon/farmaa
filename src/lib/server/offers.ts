@@ -3,6 +3,7 @@ import "server-only";
 import { PharmacyStatus, ProductStatus } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { distanceMetersBetween, estimateDeliveryMinutes } from "@/lib/server/geo";
 import type { PublicOfferDto } from "@/shared/api.types";
 
 import type { PharmacyOfferUpdateInput, PharmacyOfferUpsertInput, PharmacyOfferView } from "./offers.types";
@@ -162,7 +163,10 @@ export async function patchOwnOffer(
   return toView(offer);
 }
 
-export async function listPublicOffersByProduct(productId: string): Promise<PublicOfferDto[]> {
+export async function listPublicOffersByProduct(
+  productId: string,
+  customerLocation?: { latitude: number; longitude: number }
+): Promise<PublicOfferDto[]> {
   const offers = await prisma.pharmacyOffer.findMany({
     where: {
       productId,
@@ -178,34 +182,63 @@ export async function listPublicOffersByProduct(productId: string): Promise<Publ
           publicName: true,
           slug: true,
           deliveryRadiusMeters: true,
-          averagePreparationMinutes: true
+          averagePreparationMinutes: true,
+          addresses: {
+            where: {
+              latitude: { not: null },
+              longitude: { not: null }
+            },
+            select: {
+              latitude: true,
+              longitude: true
+            },
+            take: 1
+          }
         }
       }
     },
     orderBy: [{ updatedAt: "desc" }]
   });
 
-  return offers.map((offer) => ({
-    id: offer.id,
-    pharmacyId: offer.pharmacyId,
-    productId: offer.productId,
-    priceCents: offer.priceCents,
-    stockQuantity: offer.stockQuantity,
-    reservedQuantity: offer.reservedQuantity,
-    availableQuantity: availableQuantity(offer.stockQuantity, offer.reservedQuantity),
-    isAvailable: offer.isAvailable,
-    product: {
-      name: offer.product.name,
-      slug: offer.product.slug,
-      category: offer.product.category,
-      status: offer.product.status
-    },
-    pharmacy: {
-      id: offer.pharmacy.id,
-      publicName: offer.pharmacy.publicName,
-      slug: offer.pharmacy.slug,
-      deliveryRadiusMeters: offer.pharmacy.deliveryRadiusMeters,
-      averagePreparationMinutes: offer.pharmacy.averagePreparationMinutes
-    }
-  }));
+  return offers.map((offer) => {
+    const pharmacyLocation = offer.pharmacy.addresses[0];
+    const distanceMeters =
+      customerLocation &&
+      pharmacyLocation &&
+      pharmacyLocation.latitude !== null &&
+      pharmacyLocation.longitude !== null
+        ? distanceMetersBetween(customerLocation, {
+            latitude: Number(pharmacyLocation.latitude),
+            longitude: Number(pharmacyLocation.longitude)
+          })
+        : null;
+    const estimatedMinutes =
+      distanceMeters === null ? null : estimateDeliveryMinutes(distanceMeters, offer.pharmacy.averagePreparationMinutes);
+
+    return {
+      id: offer.id,
+      pharmacyId: offer.pharmacyId,
+      productId: offer.productId,
+      priceCents: offer.priceCents,
+      stockQuantity: offer.stockQuantity,
+      reservedQuantity: offer.reservedQuantity,
+      availableQuantity: availableQuantity(offer.stockQuantity, offer.reservedQuantity),
+      isAvailable: offer.isAvailable,
+      product: {
+        name: offer.product.name,
+        slug: offer.product.slug,
+        category: offer.product.category,
+        status: offer.product.status
+      },
+      distanceMeters,
+      estimatedMinutes,
+      pharmacy: {
+        id: offer.pharmacy.id,
+        publicName: offer.pharmacy.publicName,
+        slug: offer.pharmacy.slug,
+        deliveryRadiusMeters: offer.pharmacy.deliveryRadiusMeters,
+        averagePreparationMinutes: offer.pharmacy.averagePreparationMinutes
+      }
+    };
+  });
 }

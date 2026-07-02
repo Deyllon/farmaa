@@ -11,11 +11,13 @@ export async function GET(request: NextRequest) {
   const query = request.nextUrl.searchParams.get("query") ?? undefined;
   const category = parseEnumValue(request.nextUrl.searchParams.get("category"), Object.values(ProductCategory));
   const status = parseEnumValue(request.nextUrl.searchParams.get("status"), Object.values(ProductStatus)) ?? ProductStatus.ACTIVE;
+  const featured = request.nextUrl.searchParams.get("featured") === "true";
 
   const products = await listProducts({
     query,
     category,
-    status
+    status,
+    featured
   });
 
   return Response.json({ products } satisfies { products: PublicProductDto[] });

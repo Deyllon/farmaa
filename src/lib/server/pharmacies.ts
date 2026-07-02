@@ -8,6 +8,7 @@ import { encryptDocument, encryptPhone } from "@/lib/server/pii";
 import { assertRole } from "@/lib/server/permissions";
 import { toDbBytes } from "@/lib/server/bytes";
 import { createUniquePharmacySlug } from "@/lib/server/slug";
+import { resolveAddressCoordinates } from "@/lib/server/geo";
 
 import type {
   PharmacyOnboardingView,
@@ -117,6 +118,16 @@ export async function updateOwnPharmacy(ownerId: string, input: PharmacyUpdateIn
       where: { pharmacyId: current.id },
       select: { id: true }
     });
+    const resolvedCoordinates = await resolveAddressCoordinates({
+      street: location.street?.trim() || "",
+      number: location.number,
+      district: location.district,
+      city: location.city?.trim() || "",
+      state: location.state?.trim() || "",
+      postalCode: location.postalCode,
+      latitude: location.latitude,
+      longitude: location.longitude
+    });
 
     const addressData = {
       label: "Principal",
@@ -139,8 +150,8 @@ export async function updateOwnPharmacy(ownerId: string, input: PharmacyUpdateIn
         location.postalCode === undefined || location.postalCode === null || location.postalCode.trim() === ""
           ? null
           : toDbBytes(encryptText(location.postalCode.trim())),
-      latitude: location.latitude ?? null,
-      longitude: location.longitude ?? null
+      latitude: resolvedCoordinates.latitude,
+      longitude: resolvedCoordinates.longitude
     };
 
     if (existingAddress) {
@@ -233,7 +244,8 @@ export async function listPendingPharmacies() {
       slug: true,
       status: true,
       deliveryRadiusMeters: true,
-      averagePreparationMinutes: true
+      averagePreparationMinutes: true,
+      createdAt: true
     },
     orderBy: { createdAt: "asc" }
   });

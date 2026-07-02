@@ -14,27 +14,29 @@ export async function POST(request: NextRequest) {
   }
 
   const body = (await request.json()) as {
-    offerId?: string;
-    quantity?: number;
-    customerLatitude?: number;
-    customerLongitude?: number;
+    items?: Array<{
+      offerId?: string;
+      quantity?: number;
+    }>;
+    deliveryAddressId?: string;
     clientRequestId?: string;
   };
 
-  if (!body.offerId || typeof body.quantity !== "number") {
+  if (!Array.isArray(body.items) || body.items.length === 0) {
     return Response.json({ error: "Invalid order payload" }, { status: 400 });
   }
 
-  if (typeof body.customerLatitude !== "number" || typeof body.customerLongitude !== "number") {
-    return Response.json({ error: "Customer location is required" }, { status: 400 });
+  if (!body.deliveryAddressId?.trim()) {
+    return Response.json({ error: "Delivery address is required" }, { status: 400 });
   }
 
   const order = await createOrderFromOffer(
     {
-      offerId: body.offerId,
-      quantity: body.quantity,
-      customerLatitude: body.customerLatitude,
-      customerLongitude: body.customerLongitude,
+      items: body.items.map((item) => ({
+        offerId: item.offerId ?? "",
+        quantity: typeof item.quantity === "number" ? item.quantity : 0
+      })),
+      deliveryAddressId: body.deliveryAddressId,
       clientRequestId: body.clientRequestId
     },
     authResult.auth.id

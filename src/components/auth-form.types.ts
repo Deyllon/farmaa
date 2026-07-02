@@ -4,8 +4,12 @@ export type RegisterFormState = {
   name: string;
   email: string;
   password: string;
+  confirmPassword: string;
   accountType: "customer" | "pharmacy";
   pharmacyName: string;
+  pharmacyCnpj: string;
+  pharmacyWhatsappDdd: string;
+  pharmacyWhatsappNumber: string;
 };
 
 export type RegisterAddressState = {

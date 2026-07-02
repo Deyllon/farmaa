@@ -7,10 +7,12 @@ const { createUniqueProductSlug, prismaMock } = vi.hoisted(() => ({
       findFirst: vi.fn()
     },
     product: {
-      create: vi.fn()
+      create: vi.fn(),
+      findUnique: vi.fn()
     },
     pharmacyOffer: {
-      create: vi.fn()
+      create: vi.fn(),
+      findFirst: vi.fn()
     },
     $transaction: vi.fn()
   }
@@ -38,10 +40,12 @@ describe("catalog creation", () => {
     prismaMock.$transaction.mockImplementation(async (callback) => {
       return callback({
         product: {
-          create: prismaMock.product.create
+          create: prismaMock.product.create,
+          findUnique: prismaMock.product.findUnique
         },
         pharmacyOffer: {
-          create: prismaMock.pharmacyOffer.create
+          create: prismaMock.pharmacyOffer.create,
+          findFirst: prismaMock.pharmacyOffer.findFirst
         }
       });
     });
@@ -50,7 +54,8 @@ describe("catalog creation", () => {
     prismaMock.product.create.mockResolvedValue({
       id: "product-1",
       name: "Dipirona",
-      slug: "dipirona"
+      slug: "dipirona",
+      status: "ACTIVE"
     });
     prismaMock.pharmacyOffer.create.mockResolvedValue({
       id: "offer-1",
@@ -60,6 +65,13 @@ describe("catalog creation", () => {
       reservedQuantity: 0,
       isAvailable: true
     });
+    prismaMock.product.findUnique.mockResolvedValue({
+      id: "product-1",
+      name: "Dipirona",
+      slug: "dipirona",
+      status: "ACTIVE"
+    });
+    prismaMock.pharmacyOffer.findFirst.mockResolvedValue(null);
   });
 
   it("creates a product and initial offer with the discounted price", async () => {
@@ -91,5 +103,39 @@ describe("catalog creation", () => {
       })
     );
     expect(result.finalPriceCents).toBe(9000);
+  });
+
+  it("reuses an existing product when productId is provided", async () => {
+    const result = await createOwnCatalogItem("owner-1", {
+      productId: "product-1",
+      name: "Dipirona",
+      category: "OTC_MEDICINE",
+      basePriceCents: 10000,
+      stockQuantity: 12,
+      isAvailable: true
+    });
+
+    expect(prismaMock.product.findUnique).toHaveBeenCalledWith({
+      where: { id: "product-1" }
+    });
+    expect(createUniqueProductSlug).not.toHaveBeenCalled();
+    expect(prismaMock.product.create).not.toHaveBeenCalled();
+    expect(prismaMock.pharmacyOffer.create).toHaveBeenCalled();
+    expect(result.offer.productId).toBe("product-1");
+  });
+
+  it("rejects when the pharmacy already has the selected product in catalog", async () => {
+    prismaMock.pharmacyOffer.findFirst.mockResolvedValue({ id: "offer-existing" });
+
+    await expect(
+      createOwnCatalogItem("owner-1", {
+        productId: "product-1",
+        name: "Dipirona",
+        category: "OTC_MEDICINE",
+        basePriceCents: 10000,
+        stockQuantity: 12,
+        isAvailable: true
+      })
+    ).rejects.toThrow("Produto ja existe no catalogo da farmacia.");
   });
 });
